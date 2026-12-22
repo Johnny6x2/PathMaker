@@ -1,10 +1,13 @@
-from pathmaker import llm, prompts, schemas, store, tools
+from getpass import getpass
+
+from pathmaker import llm, prompts, schemas, store, tools, users
 
 
 class Agent:
-    def __init__(self, conversation_id):
+    def __init__(self, user_id, conversation_id):
+        self.user_id = user_id
         self.conversation_id = conversation_id
-        self.messages = store.load_conversation(conversation_id)
+        self.messages = store.load_conversation(user_id, conversation_id)
         self.chat = llm.start_chat(system=prompts.SYSTEM_PROMPT, tools=[tools.match_companies, tools.get_company_info], messages=self.messages)
         self.profile = schemas.StudentProfile()
 
@@ -12,7 +15,7 @@ class Agent:
         response = self.chat.send_message(user_message)
         self.messages.append({"role": "user", "text": user_message})
         self.messages.append({"role": "model", "text": response.text})
-        store.save_conversation(self.conversation_id, self.messages)
+        store.save_conversation(self.user_id, self.conversation_id, self.messages)
         return response.text
 
     def update_profile(self, user_message):
@@ -23,16 +26,19 @@ class Agent:
 
 
 if __name__ == "__main__":
-    saved = store.list_conversations()
+    user_id = users.log_in(input("Username: "), getpass("Password: "))
+    if user_id is None:
+        raise SystemExit("Wrong username or password. Create an account in the app first.")
+    saved = store.list_conversations(user_id)
     print("Saved conversations:")
-    for number, name in enumerate(saved, start=1):
-        print(f"  {number}. {name}")
+    for number, (_, title) in enumerate(saved, start=1):
+        print(f"  {number}. {title}")
     choice = input("Type a number to open one, or a new name to start a new one: ")
     if choice.isdigit() and 1 <= int(choice) <= len(saved):
-        conversation_id = saved[int(choice) - 1]
+        conversation_id = saved[int(choice) - 1][0]
     else:
         conversation_id = choice
-    agent = Agent(conversation_id)
+    agent = Agent(user_id, conversation_id)
     for message in agent.messages:
         print(f"{message['role']}: {message['text']}")
     while True:

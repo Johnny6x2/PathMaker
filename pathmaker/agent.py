@@ -4,10 +4,11 @@ from pathmaker import llm, prompts, schemas, store, tools, users
 
 
 class Agent:
+    # user_id is None for guests, and their chats are not saved
     def __init__(self, user_id, conversation_id):
         self.user_id = user_id
         self.conversation_id = conversation_id
-        self.messages = store.load_conversation(user_id, conversation_id)
+        self.messages = store.load_conversation(user_id, conversation_id) if user_id else []
         self.chat = llm.start_chat(system=prompts.SYSTEM_PROMPT, tools=[tools.match_companies, tools.get_company_info], messages=self.messages)
         self.profile = schemas.StudentProfile()
 
@@ -15,8 +16,15 @@ class Agent:
         response = self.chat.send_message(user_message)
         self.messages.append({"role": "user", "text": user_message})
         self.messages.append({"role": "model", "text": response.text})
-        store.save_conversation(self.user_id, self.conversation_id, self.messages)
+        if self.user_id:
+            store.save_conversation(self.user_id, self.conversation_id, self.messages)
         return response.text
+
+    def move_to_user(self, user_id):
+        # guest logged in: save the chat they already had
+        if self.messages:
+            store.save_conversation(user_id, self.conversation_id, self.messages)
+        self.user_id = user_id
 
     def update_profile(self, user_message):
         message_with_context = (

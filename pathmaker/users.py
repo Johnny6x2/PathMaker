@@ -1,4 +1,3 @@
-"""User accounts. Passwords are never stored, only a salted hash of them."""
 import hashlib
 import hmac
 import os
@@ -11,23 +10,26 @@ from pathmaker.db import get_db
 MIN_PASSWORD_LENGTH = 8
 
 
+# we never save the real password, only this hash
+# n, r and p make it slow on purpose, so guessing passwords takes forever
+# (changing them breaks the login of every existing account)
 def _hash_password(password, salt):
     return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=5)
 
 
 def _clean_username(username):
-    """Ana, ana and ' ana ' are all the same account."""
+    # so "Ana" and "ana " are the same account
     return username.strip().lower()
 
 
 def create_user(username, password):
-    """Create an account and return its id. Raises ValueError with a message for the user."""
+    # the ValueError messages are shown to the user in app.py
     username = _clean_username(username)
     if not username:
         raise ValueError("Choose a username.")
     if len(password) < MIN_PASSWORD_LENGTH:
         raise ValueError(f"The password needs at least {MIN_PASSWORD_LENGTH} characters.")
-    salt = os.urandom(16)
+    salt = os.urandom(16)  # random per user, so two equal passwords get different hashes
     user = {
         "username": username,
         "salt": salt,
@@ -41,8 +43,9 @@ def create_user(username, password):
 
 
 def log_in(username, password):
-    """Return the user's id, or None if the username or the password is wrong."""
+    # returns None if it fails, without saying if it was the username or the password
     user = get_db().users.find_one({"username": _clean_username(username)})
+    # hash what they typed with the same salt and see if it matches
     if user and hmac.compare_digest(_hash_password(password, user["salt"]), user["password_hash"]):
         return user["_id"]
     return None

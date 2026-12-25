@@ -31,6 +31,10 @@ DATA_FOLDER = ROOT / "data"  # where the app keeps its files (git ignores it)
 
 API_KEY = os.getenv("GOOGLE_API_KEY")
 
+# MongoDB: user accounts and their chat history.
+MONGODB_URI = os.getenv("MONGODB_URI") or os.getenv("MongoDB_URI")  # names are case-sensitive on Mac and Linux
+MONGODB_DB = os.getenv("MONGODB_DB", "pathmaker")
+
 # Fixed model id: Google retires models on its own schedule, and then we change it here.
 # Stronger option: gemini-3.8-flash.
 MODEL = "gemini-3.5-flash-lite"

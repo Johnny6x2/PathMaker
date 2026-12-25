@@ -29,7 +29,7 @@ v = sys.version_info
 if not check("Python 3.12 or newer", v >= (3, 12), f"you have {v.major}.{v.minor}.{v.micro}"):
     print("       run: uv python install 3.12 && uv sync")
 
-for mod, name in [("google.genai", "google-genai"), ("dotenv", "python-dotenv"), ("streamlit", "streamlit")]:
+for mod, name in [("google.genai", "google-genai"), ("dotenv", "python-dotenv"), ("streamlit", "streamlit"), ("pymongo", "pymongo")]:
     try:
         m = __import__(mod, fromlist=["__version__"])
         check(f"package {name}", True, getattr(m, "__version__", "installed"))
@@ -65,6 +65,13 @@ if key:
         print(f"       response: {r.text.strip()[:60]}")
     except Exception as e:
         check("API call", False, type(e).__name__ + ": " + str(e)[:120])
+
+try:
+    from pathmaker.db import get_db
+    get_db().command("ping")
+    check("MongoDB connection", True, f"database {config.MONGODB_DB}")
+except Exception as e:
+    check("MongoDB connection", False, type(e).__name__ + ": " + str(e)[:120])
 
 print("=" * 60)
 print("ALL GOOD" if ok else "SOMETHING IS MISSING - see the FAIL lines above")

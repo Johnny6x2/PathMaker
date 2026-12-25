@@ -1,7 +1,9 @@
 import logging
 import uuid
 import streamlit as st
+from pymongo.errors import PyMongoError
 
+from pathmaker import store, users
 from pathmaker.agent import Agent
 
 DISCLOSURE = ("You are chatting with an AI assistant, not a person. "
@@ -14,16 +16,71 @@ st.title("PathMaker")
 st.info(DISCLOSURE)
 
 
-def new_chat():
-    """A fresh conversation: its own id and its own agent."""
-    return {"shown": [], "agent": Agent(uuid.uuid4().hex)}
+def open_chat(user_id = None, conversation_id = None):
+    #no conversation_id = new chat, so we make a random id for it
+    agent = Agent(user_id, conversation_id or uuid.uuid4().hex)
+    #gemini calls itself "model" but streamlit wants "assistant"
+    shown = [("user" if m["role"] == "user" else "assistant", m["text"]) for m in agent.messages]
+    return {"shown": shown, "agent": agent}
 
 
-#Everything that must last between runs lives in one dict, made once per browser tab.
+def show_login(chat):
+    st.caption("You are chatting as a guest. Log in to save your conversations.")
+    login_tab, signup_tab = st.tabs(["Log in", "Create account"])
+    user_id = None  #stays None until one of the two forms works
+    with login_tab, st.form("login"):
+        username = st.text_input("Username")
+        password = st.text_input("Password", type = "password")
+        if st.form_submit_button("Log in"):
+            user_id = users.log_in(username, password)
+            if user_id is None:
+                st.error("Wrong username or password.")
+            else:
+                name = username.strip()
+    with signup_tab, st.form("signup"):
+        username = st.text_input("Username")
+        password = st.text_input("Password", type = "password")
+        repeated = st.text_input("Repeat password", type = "password")
+        if st.form_submit_button("Create account"):
+            if password != repeated:
+                st.error("The passwords do not match.")
+            else:
+                try:
+                    user_id = users.create_user(username, password)
+                    name = username.strip()
+                except ValueError as error:  #username taken, password too short...
+                    st.error(str(error))
+    if user_id is not None:
+        #keep what they already wrote as a guest
+        chat["agent"].move_to_user(user_id)
+        st.session_state.user = {"id": user_id, "name": name}
+        st.rerun()
+
+
+def show_account(user, chat):
+    st.write(f"Logged in as **{user['name']}**")
+    if st.button("Log out"):
+        st.session_state.clear()  #forgets the user and the chat, so back to guest
+        st.rerun()
+    st.subheader("Your conversations")
+    for conversation_id, title in store.list_conversations(user["id"]):
+        #the one already open is greyed out
+        is_open = conversation_id == chat["agent"].conversation_id
+        if st.button(title or "Untitled", key = conversation_id, disabled = is_open, width = "stretch"):
+            st.session_state.chat = open_chat(user["id"], conversation_id)
+            st.rerun()
+
+
+#no user in the session = guest
+user = st.session_state.get("user")
+user_id = user["id"] if user else None
+
+#streamlit reruns this whole file on every click, so the chat has to live in session_state
 if "chat" not in st.session_state:
-    st.session_state.chat = new_chat()
+    st.session_state.chat = open_chat(user_id)
 chat = st.session_state.chat
 
+#draw the old messages again
 for role, text in chat["shown"]:
     with st.chat_message(role):
         st.markdown(text)
@@ -42,6 +99,15 @@ if message := st.chat_input("Tell me what you are looking for at the fair", subm
     chat["shown"] += [("user", message), ("assistant", reply)]
 
 with st.sidebar:
-    if st.button("Clear conversation"):
-        st.session_state.chat = new_chat()
+    if st.button("New conversation"):
+        st.session_state.chat = open_chat(user_id)
         st.rerun()
+    #if mongo is down only the login breaks, guests can still chat
+    try:
+        if user:
+            show_account(user, chat)
+        else:
+            show_login(chat)
+    except (PyMongoError, RuntimeError):
+        log.exception("The database failed")
+        st.error("Accounts are not available right now. Please try again in a moment.")

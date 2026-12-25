@@ -1,27 +1,31 @@
-import json
+# Chat history in mongo. Always filter by user_id here, otherwise people can open each other's chats
+from datetime import UTC, datetime
 
-from pathmaker import config
+from pathmaker.db import get_db
 
-CONVERSATIONS_FOLDER = config.DATA_FOLDER / "conversations"
-
-
-def save_conversation(conversation_id, messages):
-    """Write the messages of one conversation to a JSON file."""
-    CONVERSATIONS_FOLDER.mkdir(parents=True, exist_ok=True)
-    file_path = CONVERSATIONS_FOLDER / f"{conversation_id}.json"
-    file_path.write_text(json.dumps(messages, ensure_ascii=False, indent=2), encoding="utf-8")
+TITLE_LENGTH = 40  # characters shown in the sidebar
 
 
-def load_conversation(conversation_id):
-    """Read the messages of one conversation. Returns [] if it doesn't exist."""
-    file_path = CONVERSATIONS_FOLDER / f"{conversation_id}.json"
-    if not file_path.exists():
-        return []
-    return json.loads(file_path.read_text(encoding="utf-8"))
+def save_conversation(user_id, conversation_id, messages):
+    now = datetime.now(UTC)
+    # the title is just the start of the first message
+    title = messages[0]["text"][:TITLE_LENGTH] if messages else ""
+    # upsert = create it if it is not there yet
+    # setOnInsert only runs that first time, so title and created_at never change
+    get_db().conversations.update_one(
+        {"user_id": user_id, "conversation_id": conversation_id},
+        {"$set": {"messages": messages, "updated_at": now}, "$setOnInsert": {"title": title, "created_at": now}},
+        upsert=True,
+    )
 
 
-def list_conversations():
-    """Return the ids of all saved conversations."""
-    if not CONVERSATIONS_FOLDER.exists():
-        return []
-    return sorted(file.stem for file in CONVERSATIONS_FOLDER.glob("*.json"))
+def load_conversation(user_id, conversation_id):
+    found = get_db().conversations.find_one({"user_id": user_id, "conversation_id": conversation_id})
+    return found["messages"] if found else []
+
+
+def list_conversations(user_id):
+    # only id and title, no need to bring all the messages for the sidebar
+    found = get_db().conversations.find({"user_id": user_id}, {"_id": 0, "conversation_id": 1, "title": 1})
+    # -1 = newest first
+    return [(c["conversation_id"], c["title"]) for c in found.sort("updated_at", -1)]

@@ -60,7 +60,7 @@ def show_login():
 def show_account(user, chat):
     st.write(f"Logged in as **{user['name']}**")
     if st.button("Log out"):
-        st.session_state.clear()  #forgets the user and the chat, so back to guest
+        st.session_state.clear()  #forgets the user and the chat, so back to the login
         st.rerun()
     st.subheader("Your conversations")
     for conversation_id, title in store.list_conversations(user["id"]):
@@ -108,15 +108,15 @@ if message := st.chat_input("Tell me what you are looking for at the fair", subm
             except Exception:
                 log.exception("The agent failed")
                 reply = "Sorry, something went wrong. Please try again in a moment."
+        st.markdown(reply)
+    chat["shown"] += [("user", shown), ("assistant", reply)]
+
+with st.sidebar:
+    if st.button("New conversation"):
+        st.session_state.chat = open_chat(user_id)
+        st.rerun()
     try:
         show_account(user, chat)
     except (PyMongoError, RuntimeError):
         log.exception("The database failed")
         st.error("Your conversations are not available right now. Please try again in a moment.")
-        if user:
-            show_account(user, chat)
-        else:
-            show_login()
-    except (PyMongoError, RuntimeError):
-        log.exception("The database failed")
-        st.error("Accounts are not available right now. Please try again in a moment.")

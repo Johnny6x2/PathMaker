@@ -40,6 +40,18 @@ def list_conversations(user_id):
     # -1 = newest first
     return [(c["conversation_id"], c["title"]) for c in found.sort("updated_at", -1)]
 
+ #DELETE CONVERSATION~
+def delete_conversation(user_id, conversation_id):
+    mine = {"user_id": user_id, "conversation_id": conversation_id}
+    get_db().files.delete_many(mine)
+    get_db().conversations.delete_one(mine)
+
+#DELETE ACCOUNT
+def delete_account(user_id):
+    # the user goes last: if something fails halfway, they can still log in and try again
+    get_db().files.delete_many({"user_id": user_id})
+    get_db().conversations.delete_many({"user_id": user_id})
+    get_db().users.delete_one({"_id": user_id})  # also removes the profile and the CV
 
 
 #################################### User in Data Base

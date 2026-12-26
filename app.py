@@ -61,6 +61,28 @@ def show_login(chat):
         st.rerun()
 
 
+@st.dialog("⚠️ Delete your account?")
+def confirm_delete_account(user):
+    st.warning("This deletes your account, profile, CV, files and chats. It cannot be undone.")
+    with st.form("delete_account"):
+        password = st.text_input("Type your password to confirm", type = "password")
+        confirmed = st.form_submit_button("Delete my account", type = "primary")
+    if st.button("Cancel"):
+        st.rerun()  #closes the pop-up
+    if confirmed:
+        try:
+            if users.log_in(user["name"], password) != user["id"]:
+                st.error("Wrong password.")
+                return
+            store.delete_account(user["id"])
+        except (PyMongoError, RuntimeError):
+            log.exception("The account could not be deleted")
+            st.error("Something went wrong. Please try again in a moment.")
+            return
+        st.session_state.clear()
+        st.rerun()
+
+
 def show_account(user, chat):
     st.write(f"Logged in as **{user['name']}**")
     if st.button("Log out"):
@@ -70,9 +92,19 @@ def show_account(user, chat):
     for conversation_id, title in store.list_conversations(user["id"]):
         #the one already open is greyed out
         is_open = conversation_id == chat["agent"].conversation_id
-        if st.button(title or "Untitled", key = conversation_id, disabled = is_open, width = "stretch"):
+        open_column, delete_column = st.columns([5, 1], gap = "xsmall", vertical_alignment = "center")
+        if open_column.button(title or "Untitled", key = conversation_id, disabled = is_open, width = "stretch", wrap = False):
             st.session_state.chat = open_chat(user["id"], conversation_id)
             st.rerun()
+        with delete_column.popover("", icon = ":material/more_vert:", type = "tertiary", key = f"menu_{conversation_id}"):
+            st.write("Delete this chat and its files?")
+            if st.button("Delete", key = f"delete_{conversation_id}"):
+                store.delete_conversation(user["id"], conversation_id)
+                if is_open:
+                    st.session_state.pop("chat")  #the next run opens a new one
+                st.rerun()
+    if st.button("Delete account"):
+        confirm_delete_account(user)
 
 
 #no user in the session = guest

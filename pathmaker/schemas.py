@@ -1,13 +1,42 @@
 from pydantic import BaseModel, Field
 
-
+# Schema for the time windows, for the schedule
 class TimeWindow(BaseModel):
     start: str = Field(description="Start time in 24-hour HH:MM format, for example 10:00.")
     end: str = Field(description="End time in 24-hour HH:MM format, for example 12:00.")
 
+
+
+# Schema for the student profile
 
 class StudentProfile(BaseModel):
     field_of_study: str | None = Field(default=None, description="The student's degree or area of study.")
     interests: list[str] = Field(default=[], description="Topics, skills or technologies the student likes.")
     availability: list[TimeWindow] = Field(default=[], description="Time windows when the student is free at the fair. Leave empty if not stated.")
     intents: list[str] = Field(default=[],description="What the student wants from the fair, such as internship, job or networking. Leave empty if not stated.")
+
+
+
+# Schema for the student cv, separate from the profile
+
+class StudentCV(BaseModel):
+    name: str | None = None
+    contacts: list[str] = Field(default_factory=list, description="Email, phone, LinkedIn, GitHub or other links.")
+    location: str | None = None
+    education: list[str] = Field(default_factory=list, description="Degrees, with school, dates and relevant courses.")
+    experience: list[str] = Field(default_factory=list, description="Jobs, internships and volunteering.")
+    technical_skills: list[str] = Field(default_factory=list)
+    projects: list[str] = Field(default_factory=list)
+    certifications: list[str] = Field(default_factory=list)
+    achievements: list[str] = Field(default_factory=list)
+    languages: list[str] = Field(default_factory=list, description="Each language with its level.")
+    interests: list[str] = Field(default_factory=list)
+    goals: str | None = Field(default=None, description="What the student is looking for, such as an internship or a job.")
+
+
+
+# Schema to idenfify if the file is a cv or not
+
+class FileCheck(BaseModel):
+    is_cv: bool
+    cv: StudentCV | None = None

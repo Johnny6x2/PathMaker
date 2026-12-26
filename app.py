@@ -28,8 +28,8 @@ def open_chat(user_id = None, conversation_id = None):
     return {"shown": shown, "agent": agent}
 
 
-def show_login(chat):
-    st.caption("You are chatting as a guest. Log in to save your conversations.")
+def show_login():
+    st.caption("Log in or create an account to start.")
     login_tab, signup_tab = st.tabs(["Log in", "Create account"])
     user_id = None  #stays None until one of the two forms works
     with login_tab, st.form("login"):
@@ -55,8 +55,8 @@ def show_login(chat):
                 except ValueError as error:  #username taken, password too short...
                     st.error(str(error))
     if user_id is not None:
-        #keep what they already wrote as a guest
-        chat["agent"].move_to_user(user_id)
+        # start a new chat for the logged-in user
+        st.session_state.pop("chat", None)
         st.session_state.user = {"id": user_id, "name": name}
         st.rerun()
 
@@ -64,7 +64,7 @@ def show_login(chat):
 def show_account(user, chat):
     st.write(f"Logged in as **{user['name']}**")
     if st.button("Log out"):
-        st.session_state.clear()  #forgets the user and the chat, so back to guest
+        st.session_state.clear()  #forgets the user and the chat, so back to the login
         st.rerun()
     st.subheader("Your conversations")
     for conversation_id, title in store.list_conversations(user["id"]):
@@ -75,9 +75,16 @@ def show_account(user, chat):
             st.rerun()
 
 
-#no user in the session = guest
+#nobody logged in = show only the login and stop here
 user = st.session_state.get("user")
-user_id = user["id"] if user else None
+if not user:
+    try:
+        show_login()
+    except (PyMongoError, RuntimeError):
+        log.exception("The database failed")
+        st.error("Accounts are not available right now. Please try again in a moment.")
+    st.stop()
+user_id = user["id"]
 
 #streamlit reruns this whole file on every click, so the chat has to live in session_state
 if "chat" not in st.session_state:
@@ -89,29 +96,31 @@ for role, text in chat["shown"]:
     with st.chat_message(role):
         st.markdown(text)
 
-if message := st.chat_input("Tell me what you are looking for at the fair", submit_mode = "disable"):
+if message := st.chat_input("Tell me what you are looking for at the fair", submit_mode="disable",
+                            accept_file="multiple", accept_audio=True, max_upload_size=10, file_type=["pdf", "png", "jpg", "jpeg", "mp3", "wav"]):
+    attached = list(message.files) + ([message.audio] if message.audio else [])
+    files = [(a.getvalue(), a.type.replace("x-wav", "wav")) for a in attached]
+    message = message.text or "Look at these files."
     with st.chat_message("user"):
-        st.markdown(message)
+        shown = message + "".join(f"\n\n📎 {a.name}" for a in attached)
+        st.markdown(shown)
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
             try:
-                reply = chat["agent"].reply(message)
+                chat["agent"].update_profile(message)
+                reply = chat["agent"].reply(message, files)
             except Exception:
                 log.exception("The agent failed")
                 reply = "Sorry, something went wrong. Please try again in a moment."
         st.markdown(reply)
-    chat["shown"] += [("user", message), ("assistant", reply)]
+    chat["shown"] += [("user", shown), ("assistant", reply)]
 
 with st.sidebar:
     if st.button("New conversation"):
         st.session_state.chat = open_chat(user_id)
         st.rerun()
-    #if mongo is down only the login breaks, guests can still chat
     try:
-        if user:
-            show_account(user, chat)
-        else:
-            show_login(chat)
+        show_account(user, chat)
     except (PyMongoError, RuntimeError):
         log.exception("The database failed")
-        st.error("Accounts are not available right now. Please try again in a moment.")
+        st.error("Your conversations are not available right now. Please try again in a moment.")

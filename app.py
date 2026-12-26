@@ -51,8 +51,8 @@ def show_login(chat):
                 except ValueError as error:  #username taken, password too short...
                     st.error(str(error))
     if user_id is not None:
-        #keep what they already wrote as a guest
-        chat["agent"].move_to_user(user_id)
+        # start a new chat for the logged-in user
+        st.session_state.pop("chat", None)
         st.session_state.user = {"id": user_id, "name": name}
         st.rerun()
 
@@ -85,19 +85,25 @@ for role, text in chat["shown"]:
     with st.chat_message(role):
         st.markdown(text)
 
-if message := st.chat_input("Tell me what you are looking for at the fair", submit_mode = "disable"):
+if message := st.chat_input("Tell me what you are looking for at the fair", submit_mode="disable", disabled=not user,
+                            accept_file="multiple", accept_audio=True, max_upload_size=10, file_type=["pdf", "png", "jpg", "jpeg", "mp3", "wav"]):
+    attached = list(message.files) + ([message.audio] if message.audio else [])
+    files = [(a.getvalue(), a.type.replace("x-wav", "wav")) for a in attached]
+    message = message.text or "Look at these files."
     with st.chat_message("user"):
-        st.markdown(message)
+        shown = message + "".join(f"\n\n📎 {a.name}" for a in attached)
+        st.markdown(shown)
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
             try:
-                reply = chat["agent"].reply(message)
+                chat["agent"].update_profile(message)
+                reply = chat["agent"].reply(message, files)
             except Exception:
                 log.exception("The agent failed")
                 reply = "Sorry, something went wrong. Please try again in a moment."
         st.markdown(reply)
-    chat["shown"] += [("user", message), ("assistant", reply)]
-
+    chat["shown"] += [("user", shown), ("assistant", reply)]
+    
 with st.sidebar:
     if st.button("New conversation"):
         st.session_state.chat = open_chat(user_id)

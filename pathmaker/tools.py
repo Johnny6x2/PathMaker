@@ -1,5 +1,14 @@
-import json
-from pathlib import Path
+from pymongo.errors import PyMongoError
+
+from pathmaker.db import get_db
+
+from google.genai import types
+from pathmaker import config, llm
+
+
+def _load_companies():
+    # without _id: the model can't use a mongo ObjectId
+    return list(get_db().companies.find({}, {"_id": 0}))
 
 
 # ----------------------------------------- Tool 1 -------------------------------------------
@@ -9,8 +18,8 @@ from pathlib import Path
 def match_companies(field_of_study: str = "", interests: list[str] = []) -> dict:
     """Find career fair companies that fit the student's field of study and interests."""
     try:
-        companies = json.loads((Path(__file__).parent / "companies.json").read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
+        companies = _load_companies()
+    except (PyMongoError, RuntimeError):
         return {"error": "Company data is not available right now."}
     wanted = [w.lower() for w in [field_of_study] + interests if w]
     results = []
@@ -33,17 +42,38 @@ def match_companies(field_of_study: str = "", interests: list[str] = []) -> dict
 def get_company_info(name: str) -> dict:
     """Get details about one company: what it does, open roles, LinkedIn page and Open Day date."""
     try:
-        companies = json.loads((Path(__file__).parent / "companies.json").read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
+        companies = _load_companies()
+    except (PyMongoError, RuntimeError):
         return {"error": "Company data is not available right now."}
     for c in companies:
         if c["name"].lower() == name.lower():
             return c
     return {"error": f"Company '{name}' not found. Use match_companies to see valid names."}
 
+
+
+# ----------------------------------------- Adicional Tool 1 -------------------------------------------
+
+
+
+def search_web(query: str) -> dict:
+    """Search the web for recent information that the company tools don't have."""
+    print("searching:", query)
+    search = types.Tool(google_search=types.GoogleSearch())
+    response = llm.client.models.generate_content(
+        model=config.MODEL, contents=query,
+        config=types.GenerateContentConfig(tools=[search]))
+    print("search result:", response.text)
+    return {"answer": response.text} 
+
+
+
 # ----------------------------------------- Tools --------------------------------------------
 
+
+
 # TOOLS TO BUILD (priority order)
+
 # 1. match_companies(field_of_study, interests)      -> DONE (read-only)
 # 2. get_company_info(name)                          -> DONE , what the company does, roles, expectations, links (read-only)
 # 3. save_profile(profile)                           -> stores the student profile in the session (writes)
@@ -52,6 +82,8 @@ def get_company_info(name: str) -> dict:
 # 6. suggest_next_step(company, feedback)            -> email / LinkedIn / Open Day / apply, as structured output (read-only)
 #    save_feedback(company, feedback)                -> stores the student's feedback (writes)
 # 7. remove_from_schedule(company)                   -> deletes; MUST ask the user first (writes)
-#
-# LEFT OUT: sending interest counts to companies (matching stays on the student's side), push notifications.
 
+# Adicional tools:
+# 1. WebSearch
+
+# LEFT OUT: sending interest counts to companies (matching stays on the student's side), push notifications.

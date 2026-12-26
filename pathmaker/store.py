@@ -6,6 +6,11 @@ from pathmaker.db import get_db
 TITLE_LENGTH = 40  # characters shown in the sidebar
 
 
+
+#################################### Conversations
+
+### Save
+
 def save_conversation(user_id, conversation_id, messages):
     now = datetime.now(UTC)
     # the title is just the start of the first message
@@ -15,14 +20,19 @@ def save_conversation(user_id, conversation_id, messages):
     get_db().conversations.update_one(
         {"user_id": user_id, "conversation_id": conversation_id},
         {"$set": {"messages": messages, "updated_at": now}, "$setOnInsert": {"title": title, "created_at": now}},
-        upsert=True,
-    )
+        upsert=True)
 
+
+
+### Load
 
 def load_conversation(user_id, conversation_id):
     found = get_db().conversations.find_one({"user_id": user_id, "conversation_id": conversation_id})
     return found["messages"] if found else []
 
+
+
+### List
 
 def list_conversations(user_id):
     # only id and title, no need to bring all the messages for the sidebar
@@ -42,3 +52,32 @@ def delete_account(user_id):
     get_db().files.delete_many({"user_id": user_id})
     get_db().conversations.delete_many({"user_id": user_id})
     get_db().users.delete_one({"_id": user_id})  # also removes the profile and the CV
+
+
+#################################### User in Data Base
+
+### Save
+def save_user(user_id, data):
+    get_db().users.update_one({"_id": user_id}, {"$set": data})
+
+
+
+### Load
+def load_user(user_id):
+    return get_db().users.find_one({"_id": user_id})
+
+
+
+#################################### Files in Data Base
+
+### Save
+def save_file(user_id, conversation_id, file):
+    get_db().files.insert_one({"user_id": user_id, "conversation_id": conversation_id, "data": file[0], "mime_type": file[1]})
+
+
+
+
+### Load
+def load_files(user_id, conversation_id):  # last 5, oldest first
+    found = get_db().files.find({"user_id": user_id, "conversation_id": conversation_id})
+    return list(found.sort("_id", -1).limit(5))[::-1]

@@ -10,6 +10,17 @@ from pathmaker.db import get_db
 MIN_PASSWORD_LENGTH = 8
 
 
+
+### Username
+
+def _clean_username(username):
+    # so "Ana" and "ana " are the same account
+    return username.strip().lower()
+
+
+
+### Password
+
 # we never save the real password, only this hash
 # n, r and p make it slow on purpose, so guessing passwords takes forever
 # (changing them breaks the login of every existing account)
@@ -17,10 +28,8 @@ def _hash_password(password, salt):
     return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=5)
 
 
-def _clean_username(username):
-    # so "Ana" and "ana " are the same account
-    return username.strip().lower()
 
+### Sign in
 
 def create_user(username, password):
     # the ValueError messages are shown to the user in app.py
@@ -41,6 +50,9 @@ def create_user(username, password):
     except DuplicateKeyError:
         raise ValueError("That username is already taken.") from None
 
+
+
+### Log in
 
 def log_in(username, password):
     # returns None if it fails, without saying if it was the username or the password

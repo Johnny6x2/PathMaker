@@ -9,11 +9,15 @@ from pathmaker.agent import Agent
 DISCLOSURE = ("You are chatting with an AI assistant, not a person. "
               "Its answers can be wrong, so check important details with the companies.")
 
+NOTICE = ("This is a demo: please use fictional data and do not enter real personal information "
+          "or a password you use anywhere else.")
+
 log = logging.getLogger(__name__)
 
 st.set_page_config(page_title = "PathMaker", page_icon = "🧭", layout = "centered")
 st.title("PathMaker")
 st.info(DISCLOSURE)
+st.caption(NOTICE)
 
 
 def open_chat(user_id = None, conversation_id = None):

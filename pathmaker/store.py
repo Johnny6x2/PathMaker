@@ -58,7 +58,12 @@ def delete_account(user_id):
 
 ### Save
 def save_user(user_id, data):
-    get_db().users.update_one({"_id": user_id}, {"$set": data})
+    # upsert: someone who signs in with Google has no record until the first save
+    # username is only a placeholder: the unique username index treats a missing one as null, so a second user would be refused
+    get_db().users.update_one(
+        {"_id": user_id},
+        {"$set": data, "$setOnInsert": {"username": f"google:{user_id}", "created_at": datetime.now(UTC)}},
+        upsert=True)
 
 
 

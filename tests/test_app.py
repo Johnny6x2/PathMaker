@@ -1,12 +1,15 @@
-"""Page tests: the real app.py runs against a fake agent, so no model, database or API key is needed."""
+"""Page tests: the real app.py runs against a fake agent and a fake Google sign-in, so no model, database, API key or internet is needed."""
 import sys
 import types
 from pathlib import Path
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
+SIGNED_IN = types.SimpleNamespace(is_logged_in = True, sub = "google-sub-1", name = "Ana Silva")
+SIGNED_OUT = types.SimpleNamespace(is_logged_in = False)
 
 
 @pytest.fixture
@@ -23,34 +26,47 @@ def app(monkeypatch, broken_model):
             self.conversation_id = conversation_id
             self.messages = []
 
-        def reply(self, text):
+        def update_profile(self, text):
+            pass
+
+        def reply(self, text, files=()):
             if broken_model:
                 raise RuntimeError("the model is down")
             return f"echo: {text}"
-
-        def move_to_user(self, user_id):
-            self.user_id = user_id
 
     # app.py does "from pathmaker.agent import Agent", so this replaces the real agent (and its API key check)
     fake_module = types.ModuleType("pathmaker.agent")
     fake_module.Agent = FakeAgent
     monkeypatch.setitem(sys.modules, "pathmaker.agent", fake_module)
+    monkeypatch.setattr("pathmaker.store.list_conversations", lambda user_id: [])
+    monkeypatch.setattr(st, "user", SIGNED_IN)
     return AppTest.from_file(APP, default_timeout=10)
 
 
-def test_banner_and_notice_are_always_shown(app):
+def test_signed_out_user_sees_banner_notice_and_google_button(app, monkeypatch):
+    monkeypatch.setattr(st, "user", SIGNED_OUT)
     app.run()
     assert not app.exception
     assert any("AI assistant, not a person" in info.value for info in app.info)
     assert any("fictional data" in caption.value for caption in app.caption)
+    assert [button.label for button in app.button] == ["Sign in with Google"]
+    assert len(app.chat_input) == 0  #no chat before signing in
 
 
-def test_guest_gets_an_answer(app):
+def test_signed_in_user_gets_an_answer_under_their_google_id(app):
     app.run()
     app.chat_input[0].set_value("Hi").run()
     assert not app.exception
     assert [m.name for m in app.chat_message] == ["user", "assistant"]
     assert app.chat_message[1].markdown[0].value == "echo: Hi"
+    assert app.session_state["chat"]["agent"].user_id == "google-sub-1"
+
+
+def test_banner_notice_and_name_are_shown_when_signed_in(app):
+    app.run()
+    assert any("AI assistant, not a person" in info.value for info in app.info)
+    assert any("fictional data" in caption.value for caption in app.caption)
+    assert any("Ana Silva" in markdown.value for markdown in app.sidebar.markdown)
 
 
 def test_agent_error_shows_a_friendly_message(app, broken_model):
@@ -67,12 +83,3 @@ def test_new_conversation_clears_the_chat(app):
     assert len(app.chat_message) == 2
     next(b for b in app.sidebar.button if b.label == "New conversation").click().run()
     assert len(app.chat_message) == 0
-
-
-def test_wrong_password_shows_an_error(app, monkeypatch):
-    monkeypatch.setattr("pathmaker.users.log_in", lambda username, password: None)
-    app.run()
-    app.sidebar.text_input[0].set_value("ana")
-    app.sidebar.text_input[1].set_value("wrong password")
-    next(b for b in app.sidebar.button if b.label == "Log in").click().run()
-    assert any("Wrong username or password" in error.value for error in app.sidebar.error)

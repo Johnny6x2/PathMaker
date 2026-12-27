@@ -2,8 +2,7 @@ import logging
 import uuid
 import streamlit as st
 from pymongo.errors import PyMongoError
-
-from pathmaker import store, users
+from pathmaker import store
 from pathmaker.agent import Agent
 
 DISCLOSURE = ("You are chatting with an AI assistant, not a person. "
@@ -29,65 +28,33 @@ def open_chat(user_id = None, conversation_id = None):
 
 
 def show_login():
-    st.caption("Log in or create an account to start.")
-    login_tab, signup_tab = st.tabs(["Log in", "Create account"])
-    user_id = None  #stays None until one of the two forms works
-    with login_tab, st.form("login"):
-        username = st.text_input("Username")
-        password = st.text_input("Password", type = "password")
-        if st.form_submit_button("Log in"):
-            user_id = users.log_in(username, password)
-            if user_id is None:
-                st.error("Wrong username or password.")
-            else:
-                name = username.strip()
-    with signup_tab, st.form("signup"):
-        username = st.text_input("Username")
-        password = st.text_input("Password", type = "password")
-        repeated = st.text_input("Repeat password", type = "password")
-        if st.form_submit_button("Create account"):
-            if password != repeated:
-                st.error("The passwords do not match.")
-            else:
-                try:
-                    user_id = users.create_user(username, password)
-                    name = username.strip()
-                except ValueError as error:  #username taken, password too short...
-                    st.error(str(error))
-    if user_id is not None:
-        # start a new chat for the logged-in user
-        st.session_state.pop("chat", None)
-        st.session_state.user = {"id": user_id, "name": name}
-        st.rerun()
+    st.caption("Sign in with your Google account to start. PathMaker does not store your Google name or email.")
+    st.button("Sign in with Google", on_click = st.login)
+
+
+def log_out():
+    st.session_state.clear()  #forgets the chat
+    st.logout()  #ends the Google sign-in
 
 
 @st.dialog("⚠️ Delete your account?")
 def confirm_delete_account(user):
-    st.warning("This deletes your account, profile, CV, files and chats. It cannot be undone.")
-    with st.form("delete_account"):
-        password = st.text_input("Type your password to confirm", type = "password")
-        confirmed = st.form_submit_button("Delete my account", type = "primary")
-    if st.button("Cancel"):
-        st.rerun()  #closes the pop-up
-    if confirmed:
+    st.warning("This deletes your profile, CV, files and chats. It cannot be undone.")
+    if st.button("Yes, delete everything", type = "primary"):
         try:
-            if users.log_in(user["name"], password) != user["id"]:
-                st.error("Wrong password.")
-                return
             store.delete_account(user["id"])
         except (PyMongoError, RuntimeError):
             log.exception("The account could not be deleted")
             st.error("Something went wrong. Please try again in a moment.")
             return
-        st.session_state.clear()
-        st.rerun()
+        log_out()
+    if st.button("Cancel"):
+        st.rerun()  #closes the pop-up
 
 
 def show_account(user, chat):
     st.write(f"Logged in as **{user['name']}**")
-    if st.button("Log out"):
-        st.session_state.clear()  #forgets the user and the chat, so back to the login
-        st.rerun()
+    st.button("Log out", on_click = log_out)
     st.subheader("Your conversations")
     for conversation_id, title in store.list_conversations(user["id"]):
         #the one already open is greyed out
@@ -107,15 +74,12 @@ def show_account(user, chat):
         confirm_delete_account(user)
 
 
-#nobody logged in = show only the login and stop here
-user = st.session_state.get("user")
-if not user:
-    try:
-        show_login()
-    except (PyMongoError, RuntimeError):
-        log.exception("The database failed")
-        st.error("Accounts are not available right now. Please try again in a moment.")
+#nobody signed in = show only the sign-in button and stop here
+if not st.user.is_logged_in:
+    show_login()
     st.stop()
+#sub is the anonymous id Google gives this user, and it is what we save the chats under
+user = {"id": st.user.sub, "name": getattr(st.user, "name", None) or "student"}
 user_id = user["id"]
 
 #streamlit reruns this whole file on every click, so the chat has to live in session_state

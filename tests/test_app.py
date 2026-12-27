@@ -19,7 +19,13 @@ def broken_model():
 
 
 @pytest.fixture
-def app(monkeypatch, broken_model):
+def broken_profile():
+    """Same idea for the profile update, the extra model call made before every answer."""
+    return []
+
+
+@pytest.fixture
+def app(monkeypatch, broken_model, broken_profile):
     class FakeAgent:
         def __init__(self, user_id, conversation_id):
             self.user_id = user_id
@@ -27,7 +33,8 @@ def app(monkeypatch, broken_model):
             self.messages = []
 
         def update_profile(self, text):
-            pass
+            if broken_profile:
+                raise RuntimeError("503 UNAVAILABLE")
 
         def reply(self, text, files=()):
             if broken_model:
@@ -83,3 +90,11 @@ def test_new_conversation_clears_the_chat(app):
     assert len(app.chat_message) == 2
     next(b for b in app.sidebar.button if b.label == "New conversation").click().run()
     assert len(app.chat_message) == 0
+
+
+def test_failed_profile_update_does_not_lose_the_answer(app, broken_profile):
+    broken_profile.append(True)
+    app.run()
+    app.chat_input[0].set_value("Hi").run()
+    assert not app.exception
+    assert app.chat_message[1].markdown[0].value == "echo: Hi"

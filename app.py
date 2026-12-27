@@ -103,7 +103,11 @@ if message := st.chat_input("Tell me what you are looking for at the fair", subm
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
             try:
-                chat["agent"].update_profile(message)
+                try:
+                    chat["agent"].update_profile(message)
+                except Exception as error:
+                    #The profile only helps the next answers, so if it fails this answer must still arrive
+                    log.warning("The profile could not be updated this time: %s", error)
                 reply = chat["agent"].reply(message, files)
             except Exception:
                 log.exception("The agent failed")

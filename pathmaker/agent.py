@@ -49,7 +49,7 @@ class Agent:
         system = (f"{prompts.SYSTEM_PROMPT}\nStudent profile: {self.profile.model_dump_json()}\n"
                   f"Student CV: {self.cv.model_dump_json() if self.cv else 'not uploaded'}")
         chat = llm.start_chat(system=system, tools=self.tools, messages=self.messages)
-        response = chat.send_message(llm.files_and_text(user_message, files))
+        response = llm.send(chat, llm.files_and_text(user_message, files))
         self.messages.append({"role": "user", "text": user_message + note})
         self.messages.append({"role": "model", "text": response.text})
         store.save_conversation(self.user_id, self.conversation_id, self.messages)

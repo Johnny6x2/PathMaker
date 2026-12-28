@@ -17,26 +17,34 @@ def files_and_text(text, files):
 
 
 
-### 2. Function that calls the model to search on the internet something (query)
+### 2. Retry: Google's model is sometimes overloaded (503), so the same call is tried again
+
+def retry(call):
+    """Runs call(). On a 503 it waits and tries again, up to config.MODEL_ATTEMPTS times in total. Any other error is raised at once."""
+    for attempt in range(config.MODEL_ATTEMPTS):
+        try:
+            return call()
+        except errors.APIError as error:
+            if error.code != 503 or attempt == config.MODEL_ATTEMPTS - 1:
+                raise
+            time.sleep(config.RETRY_PAUSE)
+
+
+
+### 3. Function that calls the model to search on the internet something (query)
 
 def search(query):
     """Web search with Google. On a 503, waits and tries the same model again."""
     request_configuration = types.GenerateContentConfig(
         tools=[types.Tool(google_search=types.GoogleSearch())])
 
-    for attempt in range(3):
-        try:
-            response = client.models.generate_content(
-                model=config.MODEL, contents=query, config=request_configuration)
-            return response.text
-        except errors.APIError as error:
-            if error.code != 503 or attempt == 2:
-                raise
-            time.sleep(2)
+    response = retry(lambda: client.models.generate_content(
+        model=config.MODEL, contents=query, config=request_configuration))
+    return response.text
 
 
 
-### 3. Single chat, used to get stuff from the llm without a full conversation
+### 4. Single chat, used to get stuff from the llm without a full conversation
 
 def ask(text, system=None, schema=None, file=None):
     """One-shot question. With a schema, returns a validated Pydantic object."""
@@ -44,14 +52,22 @@ def ask(text, system=None, schema=None, file=None):
     if schema:
         request_configuration.response_mime_type = "application/json"
         request_configuration.response_schema = schema
-    response = client.models.generate_content(model=config.MODEL, contents=files_and_text(text, [file] if file else []), config=request_configuration)
+    contents = files_and_text(text, [file] if file else [])
+    response = retry(lambda: client.models.generate_content(model=config.MODEL, contents=contents, config=request_configuration))
     return response.parsed if schema else response.text
 
 
 
-### 4. Full chat, where the llm gets the previous messages and files always to know the previous context (memory)
+### 5. Full chat, where the llm gets the previous messages and files always to know the previous context (memory)
 
 def start_chat(system, tools, messages=None):
     """Multi-turn conversation. Old messages (if any) become the chat's memory."""
     history = [types.Content(role=message["role"], parts=[types.Part(text=message["text"])]) for message in messages or []]
     return client.chats.create(model=config.MODEL, config=types.GenerateContentConfig(system_instruction=system, tools=tools), history=history)
+
+
+
+### 6. Sends one message in a full chat. The tools only read, so trying again after a 503 is safe
+
+def send(chat, content):
+    return retry(lambda: chat.send_message(content))

@@ -1,0 +1,83 @@
+"""Tracing with Langfuse. This is the only file that imports the Langfuse SDK.
+
+One user message = one trace. Inside it there is one box per model call and one per tool call.
+"""
+import contextlib
+
+from langfuse import Langfuse, get_client, propagate_attributes
+
+from pathmaker import config
+
+
+def setup():
+    """Runs when the app starts. Without keys, tracing is off and every function here does nothing."""
+    Langfuse(
+        public_key=config.LANGFUSE_PUBLIC_KEY or "none",
+        secret_key=config.LANGFUSE_SECRET_KEY or "none",
+        base_url=config.LANGFUSE_BASE_URL,
+        environment=config.LANGFUSE_ENVIRONMENT,
+        tracing_enabled=config.TRACING,
+    )
+
+
+def _content(value):
+    """What people wrote is only recorded when TRACE_CONTENT is true."""
+    return value if config.TRACE_CONTENT else None
+
+
+@contextlib.contextmanager
+def agent_turn(message, conversation_id):
+    """The outer box: one message from the student, from start to answer."""
+    with (
+        get_client().start_as_current_observation(as_type="agent", name="pathmaker", input=_content(message)) as turn,
+        propagate_attributes(session_id=conversation_id),  # says which conversation it belongs to
+    ):
+        try:
+            yield turn
+        except Exception as error:
+            turn.update(level="ERROR", status_message=type(error).__name__, metadata={"outcome": "error"})
+            raise
+
+
+def end_turn(turn, reply):
+    """The student got an answer."""
+    turn.update(output=_content(reply), metadata={"outcome": "answer"})
+
+
+@contextlib.contextmanager
+def model_call(name, model, sent):
+    """One request to Gemini."""
+    with get_client().start_as_current_observation(as_type="generation", name=name, model=model, input=_content(sent)) as box:
+        try:
+            yield box
+        except Exception as error:
+            box.update(level="ERROR", status_message=type(error).__name__)
+            raise
+
+
+def model_result(box, response):
+    """Writes down how many tokens the request used, and the answer if content is on."""
+    usage = response.usage_metadata
+    tokens = {}
+    if usage:
+        tokens = {
+            "input": (usage.prompt_token_count or 0) + (usage.tool_use_prompt_token_count or 0),
+            "output": (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
+        }
+    calls = [call.name for call in response.function_calls or []]
+    box.update(usage_details=tokens, output=_content(f"calls tools: {calls}" if calls else response.text))
+
+
+def tool_call(name, arguments):
+    """One tool that the agent decided to use."""
+    return get_client().start_as_current_observation(as_type="tool", name=name, input=_content(arguments))
+
+
+def tool_result(box, result):
+    """A tool that answers with an "error" failed, even though the app kept working."""
+    failed = "error" in result
+    box.update(
+        output=_content(result),
+        level="ERROR" if failed else None,
+        status_message="tool returned an error" if failed else None,
+    )

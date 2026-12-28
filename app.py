@@ -2,7 +2,7 @@ import logging
 import uuid
 import streamlit as st
 from pymongo.errors import PyMongoError
-from pathmaker import store
+from pathmaker import store, tracing
 from pathmaker.agent import Agent
 
 DISCLOSURE = ("You are chatting with an AI assistant, not a person. "
@@ -12,6 +12,8 @@ NOTICE = ("This is a demo: please use fictional data and do not enter real perso
           "or a password you use anywhere else.")
 
 log = logging.getLogger(__name__)
+
+tracing.setup()
 
 st.set_page_config(page_title = "PathMaker", page_icon = "🧭", layout = "centered")
 st.title("PathMaker")
@@ -103,12 +105,14 @@ if message := st.chat_input("Tell me what you are looking for at the fair", subm
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
             try:
-                try:
-                    chat["agent"].update_profile(message)
-                except Exception as error:
-                    #The profile only helps the next answers, so if it fails this answer must still arrive
-                    log.warning("The profile could not be updated this time: %s", error)
-                reply = chat["agent"].reply(message, files)
+                with tracing.agent_turn(message, chat["agent"].conversation_id) as turn:
+                    try:
+                        chat["agent"].update_profile(message)
+                    except Exception as error:
+                        #The profile only helps the next answers, so if it fails this answer must still arrive
+                        log.warning("The profile could not be updated this time: %s", error)
+                    reply = chat["agent"].reply(message, files)
+                    tracing.end_turn(turn, reply)
             except Exception:
                 log.exception("The agent failed")
                 reply = "Sorry, something went wrong. Please try again in a moment."

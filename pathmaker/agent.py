@@ -11,7 +11,7 @@ class Agent:
         self.cv = schemas.StudentCV(**user["cv"]) if "cv" in user else None
         self.tools = [tools.match_companies, tools.get_company_info, tools.search_web, self.search_files]
     
-### Student Profile ### 
+    ### 1. Student Profile
 
     def update_profile(self, user_message):
         message = f"Current profile: {self.profile.model_dump_json()}\nStudent message: {user_message}"
@@ -20,7 +20,7 @@ class Agent:
 
 
 
-### Files ### 
+    ### 2. Files
 
     def check_cv(self, file):  # if the file is a CV, it replaces the old one
         check = llm.ask("Is this file a CV? If it is, extract it.", system=prompts.CV_EXTRACTION_PROMPT, schema=schemas.FileCheck, file=file)
@@ -39,7 +39,7 @@ class Agent:
 
 
 
-### Conversation ###
+    ### 3. Conversation
   
     def reply(self, user_message, files=()):
         note = ""

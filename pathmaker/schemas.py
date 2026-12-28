@@ -1,13 +1,13 @@
 from pydantic import BaseModel, Field
 
-# Schema for the time windows, for the schedule
+### 1. Schema for the time windows, for the schedule
 class TimeWindow(BaseModel):
     start: str = Field(description="Start time in 24-hour HH:MM format, for example 10:00.")
     end: str = Field(description="End time in 24-hour HH:MM format, for example 12:00.")
 
 
 
-# Schema for the student profile
+### 2. Schema for the student profile
 
 class StudentProfile(BaseModel):
     field_of_study: str | None = Field(default=None, description="The student's degree or area of study.")
@@ -17,7 +17,7 @@ class StudentProfile(BaseModel):
 
 
 
-# Schema for the student cv, separate from the profile
+### 3. Schema for the student cv, separate from the profile
 
 class StudentCV(BaseModel):
     name: str | None = None
@@ -35,7 +35,7 @@ class StudentCV(BaseModel):
 
 
 
-# Schema to idenfify if the file is a cv or not
+### 4. Schema to idenfify if the file is a cv or not
 
 class FileCheck(BaseModel):
     is_cv: bool

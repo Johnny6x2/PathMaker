@@ -1,14 +1,18 @@
 from pymongo.errors import PyMongoError
-
 from pathmaker.db import get_db
-
 from google.genai import types
 from pathmaker import config, llm
+
+
+
+# ----------------------------------------- Complementary Functions 1 -------------------------------------------
+
 
 
 def _load_companies():
     # without _id: the model can't use a mongo ObjectId
     return list(get_db().companies.find({}, {"_id": 0}))
+
 
 
 # ----------------------------------------- Tool 1 -------------------------------------------
@@ -58,21 +62,23 @@ def get_company_info(name: str) -> dict:
 
 def search_web(query: str) -> dict:
     """Search the web for recent information that the company tools don't have."""
-    print("searching:", query)
-    search = types.Tool(google_search=types.GoogleSearch())
-    response = llm.client.models.generate_content(
-        model=config.MODEL, contents=query,
-        config=types.GenerateContentConfig(tools=[search]))
-    print("search result:", response.text)
-    return {"answer": response.text} 
+    try:
+        return {"answer": llm.search(query)}
+    except Exception as error:
+        print("search failed:", error)
+        return {"error": "Web search is not available right now."}
 
 
 
 # ----------------------------------------- Tools --------------------------------------------
 
+# Complementary functions:
+
+# 1. _load_companies()
 
 
-# TOOLS TO BUILD (priority order)
+
+# Tools
 
 # 1. match_companies(field_of_study, interests)      -> DONE (read-only)
 # 2. get_company_info(name)                          -> DONE , what the company does, roles, expectations, links (read-only)
@@ -83,7 +89,12 @@ def search_web(query: str) -> dict:
 #    save_feedback(company, feedback)                -> stores the student's feedback (writes)
 # 7. remove_from_schedule(company)                   -> deletes; MUST ask the user first (writes)
 
+
+
 # Adicional tools:
+
 # 1. WebSearch
+
+
 
 # LEFT OUT: sending interest counts to companies (matching stays on the student's side), push notifications.

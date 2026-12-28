@@ -11,7 +11,7 @@ MIN_PASSWORD_LENGTH = 8
 
 
 
-### Username
+### 1. Username
 
 def _clean_username(username):
     # so "Ana" and "ana " are the same account
@@ -19,7 +19,7 @@ def _clean_username(username):
 
 
 
-### Password
+### 2. Password
 
 # we never save the real password, only this hash
 # n, r and p make it slow on purpose, so guessing passwords takes forever
@@ -29,7 +29,7 @@ def _hash_password(password, salt):
 
 
 
-### Sign in
+### 3. Sign in
 
 def create_user(username, password):
     # the ValueError messages are shown to the user in app.py
@@ -43,8 +43,7 @@ def create_user(username, password):
         "username": username,
         "salt": salt,
         "password_hash": _hash_password(password, salt),
-        "created_at": datetime.now(UTC),
-    }
+        "created_at": datetime.now(UTC)}
     try:
         return get_db().users.insert_one(user).inserted_id
     except DuplicateKeyError:
@@ -52,7 +51,7 @@ def create_user(username, password):
 
 
 
-### Log in
+### 4. Log in
 
 def log_in(username, password):
     # returns None if it fails, without saying if it was the username or the password

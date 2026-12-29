@@ -18,8 +18,6 @@ def get_db():
     db = client[config.MONGODB_DB]
 
     # no need to create the collections, mongo does it on the first insert
-    # unique = mongo refuses two users with the same username (store.py fills it in from the Google id)
-    db.users.create_index("username", unique=True)
     db.conversations.create_index([("user_id", ASCENDING), ("conversation_id", ASCENDING)], unique=True)
     # this one is just to make the sidebar list fast
     db.conversations.create_index([("user_id", ASCENDING), ("updated_at", DESCENDING)])

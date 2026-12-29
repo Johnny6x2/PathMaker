@@ -12,12 +12,11 @@ TITLE_LENGTH = 40  # characters shown in the sidebar
 ### 1. Save
 def save_user(user_id, data):
     # upsert: someone who signs in with Google has no record until the first save
-    # username is only a placeholder: the unique username index treats a missing one as null, so a second user would be refused
     # last_active starts the 30 days, without it mongo would never delete this user
     now = datetime.now(UTC)
     get_db().users.update_one(
         {"_id": user_id},
-        {"$set": {**data, "last_active": now}, "$setOnInsert": {"username": f"google:{user_id}", "created_at": now}},
+        {"$set": {**data, "last_active": now}, "$setOnInsert": {"created_at": now}},
         upsert=True)
 
 

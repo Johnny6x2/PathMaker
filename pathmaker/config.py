@@ -45,6 +45,9 @@ TEMPERATURE = 0.7
 MODEL_ATTEMPTS = 3
 RETRY_PAUSE = 2
 
+# Schedule: minutes planned for each company stand.
+VISIT_MINUTES = 20
+
 # Tracing (Langfuse). Without both keys, tracing stays off and the app still works.
 LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")
 LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY", "")

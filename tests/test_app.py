@@ -25,7 +25,13 @@ def broken_profile():
 
 
 @pytest.fixture
-def app(monkeypatch, broken_model, broken_profile):
+def marked_active():
+    """The user ids app.py marked as active, so no database is needed."""
+    return []
+
+
+@pytest.fixture
+def app(monkeypatch, broken_model, broken_profile, marked_active):
     class FakeAgent:
         def __init__(self, user_id, conversation_id):
             self.user_id = user_id
@@ -46,6 +52,7 @@ def app(monkeypatch, broken_model, broken_profile):
     fake_module.Agent = FakeAgent
     monkeypatch.setitem(sys.modules, "pathmaker.agent", fake_module)
     monkeypatch.setattr("pathmaker.store.list_conversations", lambda user_id: [])
+    monkeypatch.setattr("pathmaker.store.mark_active", marked_active.append)
     monkeypatch.setattr(st, "user", SIGNED_IN)
     return AppTest.from_file(APP, default_timeout=10)
 
@@ -56,6 +63,7 @@ def test_signed_out_user_sees_banner_notice_and_google_button(app, monkeypatch):
     assert not app.exception
     assert any("AI assistant, not a person" in info.value for info in app.info)
     assert any("fictional data" in caption.value for caption in app.caption)
+    assert any("30 days without activity" in caption.value for caption in app.caption)
     assert [button.label for button in app.button] == ["Sign in with Google"]
     assert len(app.chat_input) == 0  #no chat before signing in
 
@@ -98,3 +106,9 @@ def test_failed_profile_update_does_not_lose_the_answer(app, broken_profile):
     app.chat_input[0].set_value("Hi").run()
     assert not app.exception
     assert app.chat_message[1].markdown[0].value == "echo: Hi"
+
+
+def test_opening_the_app_marks_the_user_active_only_once(app, marked_active):
+    app.run()
+    app.chat_input[0].set_value("Hi").run()
+    assert marked_active == ["google-sub-1"]

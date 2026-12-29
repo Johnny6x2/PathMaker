@@ -13,9 +13,11 @@ TITLE_LENGTH = 40  # characters shown in the sidebar
 def save_user(user_id, data):
     # upsert: someone who signs in with Google has no record until the first save
     # username is only a placeholder: the unique username index treats a missing one as null, so a second user would be refused
+    # last_active starts the 30 days, without it mongo would never delete this user
+    now = datetime.now(UTC)
     get_db().users.update_one(
         {"_id": user_id},
-        {"$set": data, "$setOnInsert": {"username": f"google:{user_id}", "created_at": datetime.now(UTC)}},
+        {"$set": {**data, "last_active": now}, "$setOnInsert": {"username": f"google:{user_id}", "created_at": now}},
         upsert=True)
 
 
@@ -23,6 +25,18 @@ def save_user(user_id, data):
 ### 2. Load
 def load_user(user_id):
     return get_db().users.find_one({"_id": user_id})
+
+
+
+### 3. Mark as active
+def mark_active(user_id):
+    # runs when the user opens the app and starts their 30 days again
+    # chats and files too, otherwise mongo would delete the old ones of someone who still uses the app
+    # no upsert: someone who has not saved anything yet has nothing to delete
+    now = {"$set": {"last_active": datetime.now(UTC)}}
+    get_db().users.update_one({"_id": user_id}, now)
+    get_db().conversations.update_many({"user_id": user_id}, now)
+    get_db().files.update_many({"user_id": user_id}, now)
 
 
 
@@ -36,9 +50,10 @@ def save_conversation(user_id, conversation_id, messages):
     title = messages[0]["text"][:TITLE_LENGTH] if messages else ""
     # upsert = create it if it is not there yet
     # setOnInsert only runs that first time, so title and created_at never change
+    # last_active is what mongo checks to delete the chat after 30 days without activity
     get_db().conversations.update_one(
         {"user_id": user_id, "conversation_id": conversation_id},
-        {"$set": {"messages": messages, "updated_at": now}, "$setOnInsert": {"title": title, "created_at": now}},
+        {"$set": {"messages": messages, "updated_at": now, "last_active": now}, "$setOnInsert": {"title": title, "created_at": now}},
         upsert=True)
 
 
@@ -84,7 +99,9 @@ def delete_account(user_id):
 
 ### 1. Save
 def save_file(user_id, conversation_id, file):
-    get_db().files.insert_one({"user_id": user_id, "conversation_id": conversation_id, "data": file[0], "mime_type": file[1]})
+    # last_active is what mongo checks to delete the file after 30 days without activity
+    get_db().files.insert_one({"user_id": user_id, "conversation_id": conversation_id, "data": file[0], "mime_type": file[1],
+                               "last_active": datetime.now(UTC)})
 
 
 

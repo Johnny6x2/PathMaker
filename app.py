@@ -4,12 +4,12 @@ import streamlit as st
 from pymongo.errors import PyMongoError
 from pathmaker import store
 from pathmaker.agent import Agent
+from pathmaker.db import INACTIVE_DAYS
 
 DISCLOSURE = ("You are chatting with an AI assistant, not a person. "
               "Its answers can be wrong, so check important details with the companies.")
 
-NOTICE = ("This is a demo: please use fictional data and do not enter real personal information "
-          "or a password you use anywhere else.")
+NOTICE = ("This is a demo: please use fictional data and do not enter real personal information.")
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +29,8 @@ def open_chat(user_id = None, conversation_id = None):
 
 def show_login():
     st.caption("Sign in with your Google account to start. PathMaker does not store your Google name or email.")
+    #people must know about the automatic deletion before they sign in
+    st.caption(f"Accounts are deleted, with their chats and files, after {INACTIVE_DAYS} days without activity.")
     st.button("Sign in with Google", on_click = st.login)
 
 
@@ -84,6 +86,9 @@ user_id = user["id"]
 
 #streamlit reruns this whole file on every click, so the chat has to live in session_state
 if "chat" not in st.session_state:
+    #opening the app counts as activity, because streamlit keeps people signed in and they may not log in again for weeks
+    #it is inside this if so it runs when the app is opened and not on every click
+    store.mark_active(user_id)
     st.session_state.chat = open_chat(user_id)
 chat = st.session_state.chat
 

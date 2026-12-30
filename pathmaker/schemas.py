@@ -12,6 +12,8 @@ class TimeWindow(BaseModel):
 ### 2. Schema for the student profile
 
 class StudentProfile(BaseModel):
+    name: str | None = None
+    age: int | None = None
     field_of_study: str | None = Field(default=None, description="The student's degree or area of study.")
     interests: list[str] = Field(default=[], description="Topics, skills or technologies the student likes.")
     availability: list[TimeWindow] = Field(default=[], description="Time windows when the student is free at the fair. Leave empty if not stated.")
@@ -23,6 +25,7 @@ class StudentProfile(BaseModel):
 
 class StudentCV(BaseModel):
     name: str | None = None
+    age: int | None = None
     contacts: list[str] = Field(default_factory=list, description="Email, phone, LinkedIn, GitHub or other links.")
     location: str | None = None
     education: list[str] = Field(default_factory=list, description="Degrees, with school, dates and relevant courses.")

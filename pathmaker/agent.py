@@ -18,9 +18,28 @@ class Agent:
     ### 1. Student Profile
 
     def update_profile(self, user_message):
+        old = self.profile.availability
         message = f"Current profile: {self.profile.model_dump_json()}\nStudent message: {user_message}"
-        self.profile = llm.ask(message, system=prompts.PROFILE_EXTRACTION_PROMPT, schema=schemas.StudentProfile) or self.profile
+        new = llm.ask(message, system=prompts.PROFILE_EXTRACTION_PROMPT, schema=schemas.StudentProfile) or self.profile
+        self.new_availability = None
+        if new.availability != old:
+            self.new_availability = new.availability
+            new.availability = old  # keep the old one until the yes
+        self.profile = new
         store.save_user(self.user_id, {"profile": self.profile.model_dump()})
+
+    def confirm_availability(self) -> dict:
+        """Save the availability change you asked about in your previous reply. Call only after the student said yes."""
+        windows = self.student_tools.asked.pop(("availability",), None)
+        if windows is None:
+            return {"note": "There is no availability change waiting."}
+        self.profile.availability = [schemas.TimeWindow(**w) for w in windows]
+        store.save_user(self.user_id, {"profile": self.profile.model_dump()})
+        self.student_tools.done.append(True)
+        return {"saved_availability": windows, "schedule": self.student_tools.adjust_schedule()}
+
+    def _hours(self, windows):
+        return ", ".join(f"{w.start}–{w.end}" for w in windows) or "none"
 
 
 
@@ -104,6 +123,17 @@ class Agent:
         for file in files:
             self.check_cv(file)
             note += f" [attached file: {self.save_file(file)}]"
+
+        # availability change found by update_profile: it waits for a yes like everything else
+        question = ""
+        if self.new_availability is not None:
+            self.student_tools.pending[("availability",)] = [w.model_dump() for w in self.new_availability]
+            question = (f"Availability: **{self._hours(self.profile.availability)} → "
+                        f"{self._hours(self.new_availability)}**. Should I save this change? (yes/no)")
+            self.new_availability = None
+
+
+
         system = (f"{prompts.SYSTEM_PROMPT}\nStudent profile: {self.profile.model_dump_json()}\n"
                   f"Student CV: {self.cv.model_dump_json() if self.cv else 'not uploaded'}")
         if self.new_cv and self._cv_key() in self.student_tools.asked:
@@ -113,7 +143,15 @@ class Agent:
             system += ("\nThe student just uploaded a CV. The details read from it are shown right after your answer, with the question if they are right. "
                        "Don't list them, don't ask if they are right, don't ask for the CV and don't say it was saved.")
         chat = llm.start_chat(system=system, tools=self.tools, messages=self.messages)
+
+        def honest(reply_text):  # while the question is open, drop sentences saying it's already saved
+            if not question:
+                return reply_text
+            return re.sub(r"[^.!?\n]*\bavailability\b[^.!?\n]*\b(?:saved|updated)\b[^.!?\n]*[.!?]",
+                        "", reply_text, flags=re.I).strip()
+
         response = llm.send(chat, llm.files_and_text(user_message, files))
+        text = honest(response.text)
 
         # only catches claims about the schedule, feedback or CV: "I've created five questions" is a normal answer
         claim = (r"\bI(?: have|'ve|’ve)?(?: successfully)? (?:"

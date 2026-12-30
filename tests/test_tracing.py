@@ -77,3 +77,13 @@ def test_what_people_wrote_is_recorded_when_turned_on(traces, monkeypatch):
 def test_a_failed_tool_is_marked_as_an_error(traces):
     tool = next(span for span in traces(broken_tool) if span.name == "find_company")
     assert tool.attributes["langfuse.observation.level"] == "ERROR"
+
+def test_an_error_message_never_reaches_the_trace(traces, monkeypatch):
+    monkeypatch.setattr(config, "TRACE_CONTENT", False)
+    with pytest.raises(ValueError), tracing.agent_turn(SECRET, "chat-1"), tracing.model_call("ask", "model", SECRET):
+        raise ValueError(SECRET)
+    client.flush()
+    spans = memory.get_finished_spans()
+    assert len(spans) == 2
+    assert all(span.attributes["langfuse.observation.level"] == "ERROR" for span in spans)
+    assert "Ana" not in "".join(span.to_json() for span in spans)

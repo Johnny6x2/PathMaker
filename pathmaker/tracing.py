@@ -25,9 +25,15 @@ def _content(value):
     return value if config.TRACE_CONTENT else None
 
 
+def _mark_error(box, error):
+    """Records only the type and code of an error, such as "ServerError 503". Its message can repeat what a student wrote."""
+    box.update(level="ERROR", status_message=f"{type(error).__name__} {getattr(error, 'code', None) or ''}".strip())
+
+
 @contextlib.contextmanager
 def agent_turn(message, conversation_id):
     """The outer box: one message from the student, from start to answer."""
+    failure = None
     with (
         get_client().start_as_current_observation(as_type="agent", name="pathmaker", input=_content(message)) as turn,
         propagate_attributes(session_id=conversation_id),  # says which conversation it belongs to
@@ -35,8 +41,11 @@ def agent_turn(message, conversation_id):
         try:
             yield turn
         except Exception as error:
-            turn.update(level="ERROR", status_message=type(error).__name__, metadata={"outcome": "error"})
-            raise
+            _mark_error(turn, error)
+            turn.update(metadata={"outcome": "error"})
+            failure = error
+    if failure:
+        raise failure  # only after the box is closed, or Langfuse would record the whole error message
 
 
 def end_turn(turn, reply):
@@ -47,12 +56,15 @@ def end_turn(turn, reply):
 @contextlib.contextmanager
 def model_call(name, model, sent):
     """One request to Gemini."""
+    failure = None
     with get_client().start_as_current_observation(as_type="generation", name=name, model=model, input=_content(sent)) as box:
         try:
             yield box
         except Exception as error:
-            box.update(level="ERROR", status_message=type(error).__name__)
-            raise
+            _mark_error(box, error)
+            failure = error
+    if failure:
+        raise failure  # only after the box is closed, or Langfuse would record the whole error message
 
 
 def model_result(box, response):

@@ -1,11 +1,9 @@
-from pymongo.errors import PyMongoError
-from pathmaker.db import get_db
-from google.genai import types
-from pathmaker import config, llm
-
 import json
+import re
 from datetime import datetime, timedelta
 from functools import wraps
+
+from pymongo.errors import PyMongoError
 
 from pathmaker import config, llm, prompts, schemas, store
 
@@ -14,26 +12,49 @@ from pathmaker import config, llm, prompts, schemas, store
 
 
 
-def _load_companies():
-    # without _id: the model can't use a mongo ObjectId
-    return list(get_db().companies.find({}, {"_id": 0}))
-
-
-
 def _find_company(name):
-    for c in _load_companies():
+    for c in store.load_companies():
         if c["name"].lower() == name.lower():
             return c
     return None
 
 
 
-def list_companies() -> dict:
-    """List every company at the career fair, with its roles."""
-    try:
-        return {"companies": [{"name": c["name"], "roles": c["roles"]} for c in _load_companies()]}
-    except (PyMongoError, RuntimeError):
-        return {"error": "Company data is not available right now."}
+# degree words at the start of a field of study: "BSc in Data Science" and "Data Science" must find the same companies
+DEGREE = re.compile(r"^(?:(?:b\.?sc|m\.?sc|ph\.?d|b\.?a|m\.?a|(?:bachelor|master)(?:['’]?s)?(?: of (?:science|arts))?"
+                    r"|undergraduate|postgraduate|licenciatura|mestrado|doutoramento|degree|student|studying|in|of|em|de)(?!\w)[\s.:,-]*)+")
+
+
+
+# degrees that companies don't usually write in their data, with the areas that fit them
+RELATED = {
+    "information management": ["business intelligence", "dashboards"],
+    "information systems": ["business intelligence", "databases", "data engineer"]}
+
+
+
+def _points(text, wanted):
+    """1 if the company text has what the student wants, 0.5 if it only has a related area, 0 if nothing. Both in lower case."""
+    if wanted in text:
+        return 1
+    subject = DEGREE.sub("", wanted)
+    # "data science and marketing" are two subjects, and one of them is enough
+    parts = [part.strip() for part in re.split(r"\band\b|[,&/]", subject)]
+    if any(part in text for part in parts if part):  # without "if part", an empty text would match every company
+        return 1
+    related = [area for part in parts for area in RELATED.get(part, [])]
+    return 0.5 if any(area in text for area in related) else 0
+
+
+
+def _time(text):
+    # students write "10h30" or "10h", but python only understands "10:30"
+    text = text.strip().lower().replace("h", ":")
+    if text.endswith(":"):
+        text += "00"
+    if text == "24:00":  # python has no 24:00
+        text = "23:59"
+    return datetime.strptime(text, "%H:%M")
 
 
 
@@ -57,14 +78,14 @@ def _safe(tool):
 def match_companies(field_of_study: str = "", interests: list[str] = []) -> dict:
     """Find career fair companies that fit the student's field of study and interests."""
     try:
-        companies = _load_companies()
+        companies = store.load_companies()
     except (PyMongoError, RuntimeError):
         return {"error": "Company data is not available right now."}
     wanted = [w.lower() for w in [field_of_study] + interests if w]
     results = []
     for c in companies:
         text = (c["field"] + " " + " ".join(c["roles"]) + " " + " ".join(c["keywords"])).lower()
-        score = sum(w in text for w in wanted)
+        score = sum(_points(text, w) for w in wanted)
         if score > 0:
             results.append({"name": c["name"], "roles": c["roles"], "score": score})
     if not results:
@@ -77,13 +98,22 @@ def match_companies(field_of_study: str = "", interests: list[str] = []) -> dict
 def get_company_info(name: str) -> dict:
     """Get details about one company: what it does, open roles, LinkedIn page and Open Day date."""
     try:
-        companies = _load_companies()
+        companies = store.load_companies()
     except (PyMongoError, RuntimeError):
         return {"error": "Company data is not available right now."}
     for c in companies:
         if c["name"].lower() == name.lower():
             return c
     return {"error": f"Company '{name}' not found. Use match_companies to see valid names."}
+
+
+
+def list_companies() -> dict:
+    """List every company at the career fair, with its roles."""
+    try:
+        return {"companies": [{"name": c["name"], "roles": c["roles"]} for c in store.load_companies()]}
+    except (PyMongoError, RuntimeError):
+        return {"error": "Company data is not available right now."}
 
 
 
@@ -130,9 +160,9 @@ class StudentTools:
         windows = self._user().get("profile", {}).get("availability", [])
         schedule, waiting = [], list(names)
         visit = timedelta(minutes=config.VISIT_MINUTES)
-        for window in sorted(windows, key=lambda w: w["start"].zfill(5)):
-            time = datetime.strptime(window["start"], "%H:%M")
-            end = datetime.strptime(window["end"], "%H:%M")
+        for window in sorted(windows, key=lambda w: _time(w["start"])):
+            time = _time(window["start"])
+            end = _time(window["end"])
             while waiting and time + visit <= end:
                 schedule.append({"company": waiting.pop(0), "start": f"{time:%H:%M}", "end": f"{time + visit:%H:%M}"})
                 time += visit
@@ -186,11 +216,13 @@ class StudentTools:
         slots, _ = self._plan([found["name"]] * 100)  # every possible visit in the free time
         free = [slot for slot in slots if not clashes(slot)]
         if start:
-            begin = datetime.strptime(start, "%H:%M")
+            try:
+                begin = _time(start)
+            except ValueError:
+                return {"error": "That time is not clear. Ask the student for a time like 10:30."}
             end = begin + timedelta(minutes=config.VISIT_MINUTES)
             slot = {"company": found["name"], "start": f"{begin:%H:%M}", "end": f"{end:%H:%M}"}
-            windows = self._user().get("profile", {}).get("availability", [])
-            if not any(w["start"].zfill(5) <= slot["start"] and slot["end"] <= w["end"].zfill(5) for w in windows):
+            if not self._is_free(begin, end):
                 return {"error": "The student is not free at that time."}
             if clashes(slot) and not replace:
                 return {"error": "That time is taken. Ask: replace it, or use the next free time?",
@@ -214,10 +246,12 @@ class StudentTools:
 
 
 
-    def _fits(self, visit):
+    def _is_free(self, start, end):
         windows = self._user().get("profile", {}).get("availability", [])
-        return any(w["start"].zfill(5) <= visit["start"] and visit["end"] <= w["end"].zfill(5)
-                for w in windows)
+        return any(_time(w["start"]) <= start and end <= _time(w["end"]) for w in windows)
+
+    def _fits(self, visit):
+        return self._is_free(_time(visit["start"]), _time(visit["end"]))
 
 
 
@@ -329,29 +363,33 @@ def search_web(query: str) -> dict:
 
 # ----------------------------------------- Tools --------------------------------------------
 
-# Complementary functions:
+# Every tool is explained in docs/TOOLS.md. (asks) = only saves after the student says yes
 
-# 1. _load_companies()
+# Companies
+# 1.  match_companies(field_of_study, interests)          -> the 3 companies that fit best (read-only)
+# 2.  get_company_info(name)                              -> details of one company (read-only)
+# 3.  list_companies()                                    -> every company and its roles (read-only)
 
+# Schedule
+# 4.  get_schedule()                                      -> shows the saved schedule (read-only)
+# 5.  build_schedule(companies, confirmed)                -> builds a whole new schedule (writes, asks)
+# 6.  add_to_schedule(company, start, replace, confirmed) -> adds or moves one visit (writes, asks)
+# 7.  remove_from_schedule(company, confirmed)            -> removes one visit (deletes, asks)
+# 8.  adjust_schedule(confirmed)                          -> fixes the schedule when the free time changes (writes, asks)
 
+# Visits and feedback
+# 9.  generate_questions(company)                         -> questions to ask at the stand (read-only)
+# 10. suggest_next_step(company, feedback)                -> email / LinkedIn / Open Day / apply (read-only)
+# 11. save_feedback(company, feedback, confirmed)         -> saves the student's opinion (writes, asks)
+# 12. get_feedback()                                      -> shows the saved feedback (read-only)
+# 13. delete_feedback(company, confirmed)                 -> deletes the feedback about one company (deletes, asks)
 
-# Tools
+# Additional
+# 14. search_web(query)                                   -> searches Google (read-only)
 
-# 1. match_companies(field_of_study, interests)      -> DONE (read-only)
-# 2. get_company_info(name)                          -> DONE , what the company does, roles, expectations, links (read-only)
-# 3. save_profile(profile)                           -> stores the student profile in the session (writes)
-# 4. build_schedule(companies, hours_available)      -> builds the schedule; asks the user first if it overwrites an existing one (writes)
-# 5. generate_questions(company)                     -> questions to ask at the stand, from profile + company data (read-only)
-# 6. suggest_next_step(company, feedback)            -> email / LinkedIn / Open Day / apply, as structured output (read-only)
-#    save_feedback(company, feedback)                -> stores the student's feedback (writes)
-# 7. remove_from_schedule(company)                   -> deletes; MUST ask the user first (writes)
-
-
-
-# Adicional tools:
-
-# 1. WebSearch
-
-
+# In agent.py
+# 15. search_files(question)                              -> reads the uploaded files again (read-only)
+# 16. correct_cv(correction)                              -> corrects the CV details and shows them again (saves nothing)
+# 17. save_cv(confirmed)                                  -> saves the CV details (writes, asks)
 
 # LEFT OUT: sending interest counts to companies (matching stays on the student's side), push notifications.

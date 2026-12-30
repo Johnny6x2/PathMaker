@@ -2,9 +2,8 @@ import logging
 import uuid
 import streamlit as st
 from pymongo.errors import PyMongoError
-from pathmaker import store, tracing
+from pathmaker import config, store
 from pathmaker.agent import Agent
-from pathmaker.db import INACTIVE_DAYS
 
 DISCLOSURE = ("You are chatting with an AI assistant, not a person. "
               "Its answers can be wrong, so check important details with the companies.")
@@ -32,7 +31,7 @@ def open_chat(user_id = None, conversation_id = None):
 def show_login():
     st.caption("Sign in with your Google account to start. PathMaker does not store your Google name or email.")
     #people must know about the automatic deletion before they sign in
-    st.caption(f"Accounts are deleted, with their chats and files, after {INACTIVE_DAYS} days without activity.")
+    st.caption(f"Accounts are deleted, with their chats and files, after {config.INACTIVE_DAYS} days without activity.")
     st.button("Sign in with Google", on_click = st.login)
 
 

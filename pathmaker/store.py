@@ -1,4 +1,4 @@
-# Chat history in mongo. Always filter by user_id here, otherwise people can open each other's chats
+# The only file that reads and writes mongo. Always filter by user_id for student data, otherwise people can open each other's chats
 from datetime import UTC, datetime
 
 from pathmaker.db import get_db
@@ -109,3 +109,13 @@ def save_file(user_id, conversation_id, file):
 def load_files(user_id, conversation_id):  # last 5, oldest first
     found = get_db().files.find({"user_id": user_id, "conversation_id": conversation_id})
     return list(found.sort("_id", -1).limit(5))[::-1]
+
+
+
+#################################### Companies in Data Base
+
+### 1. Load
+def load_companies():
+    # the same for every student, so there is no user_id here
+    # without _id: the model can't use a mongo ObjectId
+    return list(get_db().companies.find({}, {"_id": 0}))

@@ -48,10 +48,15 @@ RETRY_PAUSE = 2
 # Schedule: minutes planned for each company stand.
 VISIT_MINUTES = 20
 
+# An account that is not used for this many days is deleted.
+# Changing it later also means changing the indexes that already exist in MongoDB (see db.py).
+INACTIVE_DAYS = 30
+
 # Tracing (Langfuse). Without both keys, tracing stays off and the app still works.
 LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")
 LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY", "")
 LANGFUSE_BASE_URL = os.getenv("LANGFUSE_BASE_URL", "https://cloud.langfuse.com")  # EU region
+LANGFUSE_ENVIRONMENT = os.getenv("LANGFUSE_TRACING_ENVIRONMENT", "default")  # "production" on Streamlit Cloud
 TRACING = bool(LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY) and (
     os.getenv("LANGFUSE_TRACING_ENABLED", "true").lower() != "false"
 )

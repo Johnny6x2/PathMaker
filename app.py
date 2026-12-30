@@ -2,9 +2,8 @@ import logging
 import uuid
 import streamlit as st
 from pymongo.errors import PyMongoError
-from pathmaker import store
+from pathmaker import config, store, tracing
 from pathmaker.agent import Agent
-from pathmaker.db import INACTIVE_DAYS
 
 DISCLOSURE = ("You are chatting with an AI assistant, not a person. "
               "Its answers can be wrong, so check important details with the companies.")
@@ -12,6 +11,8 @@ DISCLOSURE = ("You are chatting with an AI assistant, not a person. "
 NOTICE = ("This is a demo: please use fictional data and do not enter real personal information.")
 
 log = logging.getLogger(__name__)
+
+tracing.setup()
 
 st.set_page_config(page_title = "PathMaker", page_icon = "🧭", layout = "centered")
 st.title("PathMaker")
@@ -30,7 +31,7 @@ def open_chat(user_id = None, conversation_id = None):
 def show_login():
     st.caption("Sign in with your Google account to start. PathMaker does not store your Google name or email.")
     #people must know about the automatic deletion before they sign in
-    st.caption(f"Accounts are deleted, with their chats and files, after {INACTIVE_DAYS} days without activity.")
+    st.caption(f"Accounts are deleted, with their chats and files, after {config.INACTIVE_DAYS} days without activity.")
     st.button("Sign in with Google", on_click = st.login)
 
 
@@ -108,12 +109,14 @@ if message := st.chat_input("Tell me what you are looking for at the fair", subm
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
             try:
-                try:
-                    chat["agent"].update_profile(message)
-                except Exception as error:
-                    #The profile only helps the next answers, so if it fails this answer must still arrive
-                    log.warning("The profile could not be updated this time: %s", error)
-                reply = chat["agent"].reply(message, files)
+                with tracing.agent_turn(message, chat["agent"].conversation_id) as turn:
+                    try:
+                        chat["agent"].update_profile(message)
+                    except Exception as error:
+                        #The profile only helps the next answers, so if it fails this answer must still arrive
+                        log.warning("The profile could not be updated this time: %s", error)
+                    reply = chat["agent"].reply(message, files)
+                    tracing.end_turn(turn, reply)
             except Exception:
                 log.exception("The agent failed")
                 reply = "Sorry, something went wrong. Please try again in a moment."

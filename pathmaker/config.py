@@ -40,6 +40,14 @@ MONGODB_DB = os.getenv("MONGODB_DB", "pathmaker")
 MODEL = "gemini-3.5-flash-lite"
 TEMPERATURE = 0.7
 
+# Google's model sometimes answers 503 (overloaded). A call is tried this many times in total,
+# waiting RETRY_PAUSE seconds between tries. Other errors are not retried.
+MODEL_ATTEMPTS = 3
+RETRY_PAUSE = 2
+
+# Schedule: minutes planned for each company stand.
+VISIT_MINUTES = 20
+
 # Tracing (Langfuse). Without both keys, tracing stays off and the app still works.
 LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")
 LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY", "")

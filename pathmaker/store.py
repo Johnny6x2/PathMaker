@@ -7,9 +7,41 @@ TITLE_LENGTH = 40  # characters shown in the sidebar
 
 
 
+#################################### User in Data Base
+
+### 1. Save
+def save_user(user_id, data):
+    # upsert: someone who signs in with Google has no record until the first save
+    # last_active starts the 30 days, without it mongo would never delete this user
+    now = datetime.now(UTC)
+    get_db().users.update_one(
+        {"_id": user_id},
+        {"$set": {**data, "last_active": now}, "$setOnInsert": {"created_at": now}},
+        upsert=True)
+
+
+
+### 2. Load
+def load_user(user_id):
+    return get_db().users.find_one({"_id": user_id})
+
+
+
+### 3. Mark as active
+def mark_active(user_id):
+    # runs when the user opens the app and starts their 30 days again
+    # chats and files too, otherwise mongo would delete the old ones of someone who still uses the app
+    # no upsert: someone who has not saved anything yet has nothing to delete
+    now = {"$set": {"last_active": datetime.now(UTC)}}
+    get_db().users.update_one({"_id": user_id}, now)
+    get_db().conversations.update_many({"user_id": user_id}, now)
+    get_db().files.update_many({"user_id": user_id}, now)
+
+
+
 #################################### Conversations
 
-### Save
+### 1. Save
 
 def save_conversation(user_id, conversation_id, messages):
     now = datetime.now(UTC)
@@ -17,14 +49,15 @@ def save_conversation(user_id, conversation_id, messages):
     title = messages[0]["text"][:TITLE_LENGTH] if messages else ""
     # upsert = create it if it is not there yet
     # setOnInsert only runs that first time, so title and created_at never change
+    # last_active is what mongo checks to delete the chat after 30 days without activity
     get_db().conversations.update_one(
         {"user_id": user_id, "conversation_id": conversation_id},
-        {"$set": {"messages": messages, "updated_at": now}, "$setOnInsert": {"title": title, "created_at": now}},
+        {"$set": {"messages": messages, "updated_at": now, "last_active": now}, "$setOnInsert": {"title": title, "created_at": now}},
         upsert=True)
 
 
 
-### Load
+### 2. Load
 
 def load_conversation(user_id, conversation_id):
     found = get_db().conversations.find_one({"user_id": user_id, "conversation_id": conversation_id})
@@ -32,7 +65,7 @@ def load_conversation(user_id, conversation_id):
 
 
 
-### List
+### 3. List
 
 def list_conversations(user_id):
     # only id and title, no need to bring all the messages for the sidebar
@@ -40,13 +73,19 @@ def list_conversations(user_id):
     # -1 = newest first
     return [(c["conversation_id"], c["title"]) for c in found.sort("updated_at", -1)]
 
- #DELETE CONVERSATION~
+
+
+### 4. Delete conversation
+
 def delete_conversation(user_id, conversation_id):
     mine = {"user_id": user_id, "conversation_id": conversation_id}
     get_db().files.delete_many(mine)
     get_db().conversations.delete_one(mine)
 
-#DELETE ACCOUNT
+
+
+### 5. Delete account
+
 def delete_account(user_id):
     # the user goes last: if something fails halfway, they can still log in and try again
     get_db().files.delete_many({"user_id": user_id})
@@ -54,35 +93,19 @@ def delete_account(user_id):
     get_db().users.delete_one({"_id": user_id})  # also removes the profile and the CV
 
 
-#################################### User in Data Base
-
-### Save
-def save_user(user_id, data):
-    # upsert: someone who signs in with Google has no record until the first save
-    # username is only a placeholder: the unique username index treats a missing one as null, so a second user would be refused
-    get_db().users.update_one(
-        {"_id": user_id},
-        {"$set": data, "$setOnInsert": {"username": f"google:{user_id}", "created_at": datetime.now(UTC)}},
-        upsert=True)
-
-
-
-### Load
-def load_user(user_id):
-    return get_db().users.find_one({"_id": user_id})
-
-
 
 #################################### Files in Data Base
 
-### Save
+### 1. Save
 def save_file(user_id, conversation_id, file):
-    get_db().files.insert_one({"user_id": user_id, "conversation_id": conversation_id, "data": file[0], "mime_type": file[1]})
+    # last_active is what mongo checks to delete the file after 30 days without activity
+    get_db().files.insert_one({"user_id": user_id, "conversation_id": conversation_id, "data": file[0], "mime_type": file[1],
+                               "last_active": datetime.now(UTC)})
 
 
 
 
-### Load
+### 2. Load
 def load_files(user_id, conversation_id):  # last 5, oldest first
     found = get_db().files.find({"user_id": user_id, "conversation_id": conversation_id})
     return list(found.sort("_id", -1).limit(5))[::-1]

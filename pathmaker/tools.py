@@ -97,6 +97,7 @@ class StudentTools:
         self.pending = {}  # changes proposed in this message
         self.asked = {}  # changes proposed in the previous message, which the student can now accept
         self.done = []
+        self.warnings = {}  # company -> correction shown under its feedback
 
     def new_message(self):
         self.asked, self.pending = self.pending, {}
@@ -111,15 +112,27 @@ class StudentTools:
 
     def all(self):
         return [self.get_schedule, self.build_schedule, self.add_to_schedule, self.remove_from_schedule,
-            self.generate_questions, self.suggest_next_step, self.save_feedback,
-            self.get_feedback, self.delete_feedback, self.adjust_schedule]
-
+            self.confirm_schedule, self.generate_questions, self.suggest_next_step, self.save_feedback,
+            self.get_feedback, self.delete_feedback, self.adjust_schedule, self.reject]
+    
     def _user(self):
         return store.load_user(self.user_id) or {}
 
     def _context(self, company):
         return (f"Student profile: {json.dumps(self._user().get('profile', {}))}\n"
                 f"Company: {json.dumps(company, default=str)}")
+
+    def reject(self, kind: str, company: str = "") -> dict:
+        """Drop a waiting change the student said no to.
+        kind: feedback, delete_feedback, schedule, availability or cv. Empty company means all of that kind."""
+        for key in list(self.asked):
+            if key[0] == kind and (not company or company.lower() in str(key).lower()):
+                del self.asked[key]
+        return {"dropped": kind}
+
+    def keep_unanswered(self):
+        for key, value in self.asked.items():
+            self.pending.setdefault(key, value)
 
 
 
@@ -138,12 +151,29 @@ class StudentTools:
                 time += visit
         return schedule, waiting
 
-    def _save_schedule(self, new, confirmed):
+    def _draft(self):
+        """The saved schedule plus the changes already proposed in this message, so they stack."""
+        return self.pending.get(("schedule",), self.asked.get(("schedule",), self._user().get("schedule", [])))
+
+    def _save_schedule(self, new):
+        """Only proposes. confirm_schedule saves it after the student says yes."""
         old = self._user().get("schedule", [])
-        if new != old:
-            if not self._approved(("schedule", json.dumps(new)), new, confirmed):
-                return {"needs_confirmation": "Save this schedule?", "current": old, "new": new}
-            store.save_user(self.user_id, {"schedule": new})
+        if new == old:
+            self.pending.pop(("schedule",), None)
+            self.asked.pop(("schedule",), None)
+            self.done.append(True)
+            return {"saved_schedule": new}
+        self.pending[("schedule",)] = new
+        return {"needs_confirmation": "Save this schedule?", "current": old, "new": new}
+
+    @_safe
+    def confirm_schedule(self) -> dict:
+        """Save the schedule proposed in your previous reply. Call only after the student said yes."""
+        new = self.asked.pop(("schedule",), None)
+        if new is None:
+            return {"note": "There is no schedule waiting."}
+        store.save_user(self.user_id, {"schedule": new})
+        self.pending.pop(("schedule",), None)
         self.done.append(True)
         return {"saved_schedule": new}
 
@@ -153,9 +183,8 @@ class StudentTools:
         return {"schedule": self._user().get("schedule", [])}
 
     @_safe
-    def build_schedule(self, companies: list[str], confirmed: bool = False) -> dict:
-        """Build a whole new schedule, replacing the old one. To add or move one company, use add_to_schedule.
-        Set confirmed to True only after the student said yes."""
+    def build_schedule(self, companies: list[str]) -> dict:
+        """Build a whole new schedule, replacing the old one. To add or move one company, use add_to_schedule."""
         names = []
         for name in companies:
             found = _find_company(name)
@@ -166,19 +195,19 @@ class StudentTools:
         schedule, waiting = self._plan(names)
         if not schedule:
             return {"error": "No visit fits. Ask the student when they are free."}
-        return {**self._save_schedule(schedule, confirmed), "did_not_fit": waiting}
+        return {**self._save_schedule(schedule), "did_not_fit": waiting}
 
     @_safe
-    def add_to_schedule(self, company: str, start: str = "", replace: bool = False, confirmed: bool = False) -> dict:
+    def add_to_schedule(self, company: str, start: str = "", replace: bool = False) -> dict:
         """Add one company, or move it, without changing the other visits.
         start is HH:MM; leave it empty for the next free time. Set replace to True only if the student
-        wants to take that time from another company. Set confirmed to True only after they said yes."""
+        wants to take that time from another company."""
         found = _find_company(company)
         if not self._user().get("profile", {}).get("availability"):
             return {"error": "Availability unknown. Ask the student when they are free. Do not offer to save."}
         if found is None:
             return {"error": f"Company '{company}' not found."}
-        others = [v for v in self._user().get("schedule", []) if v["company"] != found["name"]]
+        others = [v for v in self._draft() if v["company"] != found["name"]]
 
         def clashes(slot):
             return [v for v in others if slot["start"] < v["end"] and slot["end"] > v["start"]]
@@ -200,17 +229,16 @@ class StudentTools:
         else:
             return {"error": "There is no free time left for another visit."}
         new = [v for v in others if v not in clashes(slot)] + [slot]
-        return self._save_schedule(sorted(new, key=lambda v: v["start"]), confirmed)
+        return self._save_schedule(sorted(new, key=lambda v: v["start"]))
 
     @_safe
-    def remove_from_schedule(self, company: str, confirmed: bool = False) -> dict:
-        """Remove one company from the schedule.
-        Set confirmed to True only after the student said yes."""
-        old = self._user().get("schedule", [])
+    def remove_from_schedule(self, company: str) -> dict:
+        """Remove one company from the schedule."""
+        old = self._draft()
         new = [v for v in old if v["company"].lower() != company.lower()]
         if new == old:
             return {"note": f"'{company}' is not in the schedule."}
-        return self._save_schedule(new, confirmed)
+        return self._save_schedule(new)
 
 
 
@@ -222,10 +250,9 @@ class StudentTools:
 
 
     @_safe
-    def adjust_schedule(self, confirmed: bool = False) -> dict:
-        """Move or remove visits that no longer fit the student's availability.
-        Set confirmed to True only after the student said yes."""
-        old = self._user().get("schedule", [])
+    def adjust_schedule(self) -> dict:
+        """Move or remove visits that no longer fit the student's availability."""
+        old = self._draft()
         new = [v for v in old if self._fits(v)]
         affected = [v for v in old if v not in new]
         if not affected:
@@ -242,7 +269,7 @@ class StudentTools:
                 removed.append(visit["company"])
 
         new.sort(key=lambda v: v["start"])
-        return {**self._save_schedule(new, confirmed), "affected": affected, "removed": removed}
+        return {**self._save_schedule(new), "affected": affected, "removed": removed}
 
 
 
@@ -276,17 +303,21 @@ class StudentTools:
     # --- Tool 6: Save feedback ---
 
     @_safe
-    def save_feedback(self, company: str, feedback: str, confirmed: bool = False) -> dict:
-        """Save what the student thought about a company.
+    def save_feedback(self, company: str, feedback: str, warning: str = "", confirmed: bool = False) -> dict:
+        """Save what the student thought about one company.
+        feedback must name only this company: for "I like A and B", pass "I like A" for A.
+        warning is a short correction if the feedback has a wrong fact, otherwise empty.
         Set confirmed to True only after the student said yes."""
         found = _find_company(company)
         if found is None:
             return {"error": f"Company '{company}' not found."}
         key = ("feedback", found["name"])
+        self.warnings[found["name"]] = warning.strip()
         if not self._approved(key, feedback, confirmed):
-            return {"needs_confirmation": "Save this feedback?", "company": found["name"], "feedback": feedback}
+            return {"waiting_for_yes": "The app shows this text and asks yes/no. Don't write either yourself.",
+                    "company": found["name"]}
         saved = self._user().get("feedback", {})
-        saved[found["name"]] = self.asked[key]  # exactly the text the student accepted
+        saved[found["name"]] = self.asked.pop(key)  # exactly the text the student accepted
         store.save_user(self.user_id, {"feedback": saved})
         self.done.append(True)
         return {"saved": found["name"]}
@@ -307,10 +338,27 @@ class StudentTools:
         if not self._approved(("delete_feedback", name), True, confirmed):
             return {"needs_confirmation": "Delete this feedback?", "company": name, "feedback": saved[name]}
         del saved[name]
+        self.asked.pop(("delete_feedback", name), None)
         store.save_user(self.user_id, {"feedback": saved})
         self.done.append(True)
         return {"deleted": name}
-    
+
+    def feedback_summary(self) -> str:
+        """One summary of all the feedback waiting for a yes."""
+        blocks = []
+        for key, text in self.pending.items():
+            if key[0] != "feedback":
+                continue
+            quoted = text.replace("\n", "\n> ")
+            block = f"**{key[1]}**\n> {quoted}"
+            if self.warnings.get(key[1]):
+                block += f"\n\n Attention: {self.warnings[key[1]]}"
+            blocks.append(block)
+        if not blocks:
+            return ""
+        return ("Here is what I can save:\n\n" + "\n\n".join(blocks) +
+                '\n\nShould I save it? (yes/no), you can also change something if you like')
+        
 
 
 # ----------------------------------------- Adicional Tools -------------------------------------------

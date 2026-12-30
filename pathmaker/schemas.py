@@ -1,4 +1,6 @@
 from pydantic import BaseModel, Field
+from typing import Literal
+
 
 ### 1. Schema for the time windows, for the schedule
 class TimeWindow(BaseModel):
@@ -40,3 +42,19 @@ class StudentCV(BaseModel):
 class FileCheck(BaseModel):
     is_cv: bool
     cv: StudentCV | None = None
+
+
+
+### 5. Questions to ask at a company stand
+
+class Questions(BaseModel):
+    questions: list[str] = Field(description="Five short questions to ask at the stand.")
+
+
+
+### 6. What to do after talking with a company
+
+class NextStep(BaseModel):
+    action: Literal["email", "linkedin", "open_day", "apply"]
+    reason: str = Field(description="One sentence explaining why.")
+    message: str = Field(description="A short draft message for email or LinkedIn. Empty for other actions.")

@@ -1,7 +1,7 @@
 from google import genai
 from google.genai import types
 from pathmaker import config, tracing
-from google.genai import errors, types
+from google.genai import errors
 import time
 
 

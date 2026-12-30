@@ -12,8 +12,9 @@ class Agent:
         self.new_cv = None  # CV waiting for the student to say it is right
         self.show_cv = False  # True = this answer must end with the details of new_cv
         self.student_tools = tools.StudentTools(user_id)
+        self.new_availability = None  # waiting for a yes
         self.tools = [tools.match_companies, tools.get_company_info, tools.list_companies, tools.search_web, 
-                      self.search_files, self.save_cv, self.correct_cv, *self.student_tools.all()]           
+                      self.search_files, self.save_cv, self.correct_cv, self.confirm_availability, *self.student_tools.all()]           
     
     ### 1. Student Profile
 
@@ -85,7 +86,9 @@ class Agent:
             self.show_cv = True
             return {"needs_confirmation": "Not saved yet. The details and the yes or no question are added after your answer. "
                                           "Don't list the details and don't ask if they are right."}
+        key = self._cv_key()
         self.confirm_cv()
+        self.student_tools.asked.pop(key, None)
         self.student_tools.done.append(True)
         return {"saved": "CV"}
 
@@ -130,29 +133,50 @@ class Agent:
             self.student_tools.pending[("availability",)] = [w.model_dump() for w in self.new_availability]
             question = (f"Availability: **{self._hours(self.profile.availability)} → "
                         f"{self._hours(self.new_availability)}**. Should I save this change? (yes/no)")
+            saved = self.student_tools._user().get("schedule", [])
+            out = [f"{v['company']} ({v['start']}–{v['end']})" for v in saved
+                   if not any(tools._time(w.start) <= tools._time(v["start"]) and tools._time(v["end"]) <= tools._time(w.end)
+                              for w in self.new_availability)]
+            question += f"\n\nThis affects: {', '.join(out)}." if out else "\n\nThis doesn't affect any visit."
             self.new_availability = None
-
-
 
         system = (f"{prompts.SYSTEM_PROMPT}\nStudent profile: {self.profile.model_dump_json()}\n"
                   f"Student CV: {self.cv.model_dump_json() if self.cv else 'not uploaded'}")
-        if self.new_cv and self._cv_key() in self.student_tools.asked:
+        cv_asked = self.new_cv is not None and self._cv_key() in self.student_tools.asked
+        if cv_asked:
             system += ("\nThe student was shown the details read from their CV and asked if they are right. If they clearly say yes, "
-                       "call save_cv(confirmed=True). If they want to change something, call correct_cv. If they say no, don't save it.")
+                       "call save_cv(confirmed=True). If they want to change something, call correct_cv. If they say no, call reject with kind cv.")
         elif self.show_cv:
             system += ("\nThe student just uploaded a CV. The details read from it are shown right after your answer, with the question if they are right. "
                        "Don't list them, don't ask if they are right, don't ask for the CV and don't say it was saved.")
+        if ("availability",) in self.student_tools.asked:
+            system += (f"\nYou asked whether to change their availability to {self.student_tools.asked[('availability',)]}. "
+                       "If they say yes, call confirm_availability.")
+        if question:
+            system += ("\nThe new availability is NOT saved yet. Never say it was saved or updated. "
+                       "The app asks the yes/no question itself, so don't ask it, and don't ask for other missing information. "
+                       "Handle everything else in the message now; scheduling that needs the new times waits for the yes.")
+        if ("schedule",) in self.student_tools.asked:
+            system += (f"\nYou proposed this schedule: {self.student_tools.asked[('schedule',)]}. "
+                       "If they say yes, call confirm_schedule before any other schedule change.")
+
+        proposal = self.student_tools.adjust_schedule()
+        if "needs_confirmation" in proposal:
+            system += (f"\nSome saved visits are outside the student's availability. Nothing has changed yet."
+                       f"\nProposed schedule: {proposal['new']}. Visits that don't fit: {proposal['removed']}."
+                       "\nIf the latest message is a clear yes to this change, call confirm_schedule. "
+                       "If they already said no, don't ask again. "
+                       "Otherwise, show the new times and ask if they want to reschedule.")
+
         chat = llm.start_chat(system=system, tools=self.tools, messages=self.messages)
 
         def honest(reply_text):  # while the question is open, drop sentences saying it's already saved
             if not question:
                 return reply_text
             return re.sub(r"[^.!?\n]*\bavailability\b[^.!?\n]*\b(?:saved|updated)\b[^.!?\n]*[.!?]",
-                        "", reply_text, flags=re.I).strip()
+                          "", reply_text, flags=re.I).strip()
 
         response = llm.send(chat, llm.files_and_text(user_message, files))
-        text = honest(response.text)
-
         # only catches claims about the schedule, feedback or CV: "I've created five questions" is a normal answer
         claim = (r"\bI(?: have|'ve|’ve)?(?: successfully)? (?:"
                  # "I've saved your feedback", "I've updated your schedule"
@@ -162,16 +186,47 @@ class Agent:
                  # "Your feedback has been saved"
                  r"|\b(?:feedback|schedule|CV)(?: for [\w ]+?)? has been(?: successfully)? (?:saved|updated|replaced|deleted|created)\b"
                  # "DataCorp has been added to your schedule"
-                 r"|\bhas been(?: successfully)? (?:added to|removed from|moved in) your schedule\b")
-        if re.search(claim, response.text or "", re.I) and not self.student_tools.done:
+                 r"|\bhas been(?: successfully)? (?:added to|removed from|moved in) your schedule\b"
+                 # "Your availability has been updated"
+                 r"|\bavailability\b[^.?!\n]*? (?:has been|is now)(?: successfully)? (?:saved|updated)\b")
+        text = honest(response.text or "")  # gemini sometimes answers with no text at all
+        if re.search(claim, text, re.I) and not self.student_tools.done:
             response = llm.send(chat, "SYSTEM CHECK: nothing was saved or deleted. Call the right tool now, "
                                       "or ask the student to confirm. Do not claim it is done.")
-        text = response.text
-        if not text:  # gemini sometimes answers with no text at all
-            text = ("Your change was saved, but I couldn't write an answer." if self.student_tools.done
-                    else "Sorry, I couldn't write an answer. Please try again.")
+            text = honest(response.text or "")
         if re.search(claim, text, re.I) and not self.student_tools.done:
             text = "Nothing has been saved yet. Could you tell me again what you want to change?"
+        if not text and not question:
+            text = ("Your change was saved, but I couldn't write an answer." if self.student_tools.done
+                    else "Sorry, I couldn't write an answer. Please try again.")
+        if question:
+            text = f"{text}\n\n{question}".strip()
+
+        # the student said no to the CV: the model called reject, so forget it
+        if cv_asked and self.new_cv and not self.show_cv and self._cv_key() not in self.student_tools.asked:
+            self.discard_cv()
+
+        self.student_tools.keep_unanswered()  # what was not answered keeps waiting
+        summary = self.student_tools.feedback_summary()
+        if summary:
+            text = re.sub(r'Save this feedback\?( \(yes/no\))?|Here is what I can save:.*?(make it shorter"\.|\Z)',
+                          "", text, flags=re.S).strip()
+            text = f"{text}\n\n{summary}".strip()
+
+        waiting = []
+        for key, value in self.student_tools.pending.items():
+            if key[0] == "schedule":
+                visits = ", ".join(f"{v['company']} {v['start']}–{v['end']}" for v in value)
+                waiting.append(f"Schedule: {visits or 'no visits'}")
+            elif key[0] == "availability" and not question:  # the question already shows it
+                hours = ", ".join(f"{w['start']}–{w['end']}" for w in value)
+                waiting.append(f"Availability: {hours or 'none'}")
+            elif key[0] == "delete_feedback":
+                waiting.append(f"Delete the feedback for {key[1]}")
+            elif key[0] == "cv" and self.new_cv and not self.show_cv and key == self._cv_key():
+                waiting.append("Save the CV details shown before")
+        if waiting:
+            text += "\n\nAlso waiting for your yes:\n- " + "\n- ".join(waiting)
 
         if self.show_cv:
             text += self._cv_question()

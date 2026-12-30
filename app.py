@@ -2,7 +2,7 @@ import logging
 import uuid
 import streamlit as st
 from pymongo.errors import PyMongoError
-from pathmaker import config, store
+from pathmaker import config, store, tracing
 from pathmaker.agent import Agent
 
 DISCLOSURE = ("You are chatting with an AI assistant, not a person. "

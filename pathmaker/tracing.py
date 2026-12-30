@@ -57,14 +57,14 @@ def model_call(name, model, sent):
 
 def model_result(box, response):
     """Writes down how many tokens the request used, and the answer if content is on."""
-    usage = response.usage_metadata
+    usage = getattr(response, "usage_metadata", None)
     tokens = {}
     if usage:
         tokens = {
             "input": (usage.prompt_token_count or 0) + (usage.tool_use_prompt_token_count or 0),
             "output": (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
         }
-    calls = [call.name for call in response.function_calls or []]
+    calls = [call.name for call in getattr(response, "function_calls", None) or []]
     box.update(usage_details=tokens, output=_content(f"calls tools: {calls}" if calls else response.text))
 
 

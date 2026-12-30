@@ -67,9 +67,7 @@ def start_chat(system, tools, messages=None):
 
 
 
-### 6. Sends one message in a full chat.
-# After a 503 the same message is sent again, so a tool may run twice. The tools that write (schedule, feedback)
-# save the same value again, so this is safe. The worst case: a second delete finds nothing and the answer says so.
+### 6. Sends one message in a full chat. The tools only read, so trying again after a 503 is safe
 
 def send(chat, content):
     return retry(lambda: chat.send_message(content))

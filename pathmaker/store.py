@@ -27,8 +27,8 @@ def load_user(user_id):
 
 ### 3. Clear 
 def clear_user(user_id):
-    get_db().users.update_one({"_id": user_id}, {"$unset": {"profile": "", "cv": "", "schedule": "", "feedback": ""}})
-
+    get_db().users.update_one({"_id": user_id}, {"$unset": {"profile": "", "cv": "", "schedule": "", "feedback": "", "next_steps": "", "questions": ""}})
+    
 ### 4. Mark as active
 def mark_active(user_id):
     # runs when the user opens the app and starts their 30 days again

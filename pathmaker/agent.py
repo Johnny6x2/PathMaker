@@ -310,7 +310,7 @@ class Agent:
         gone = r"(?:deleted|removed|erased|cleared|wiped)"
         data = r"(?:data|profile|information|everything)"
         deletion = (rf"\bI(?: have|'ve|’ve)?(?: now)?(?: successfully)? {gone} (?:(?:all|of|your|saved|personal) )*{data}\b"
-                    rf"|\b{data} (?:(?:has|have) been|is|are|was|were)(?: now)?(?: successfully)? {gone}\b")
+                    rf"|\b{data} (?:(?:has|have) been|(?:is|are) now|was|were)(?: now)?(?: successfully)? {gone}\b(?! (?:automatically|after|when|if|once|within|from|every|at))")
 
         def false_deletion(words):  # if nothing is saved any more, saying it was deleted is true
             return bool(re.search(deletion, words, re.I) and not self.student_tools.done and self._delete_details())

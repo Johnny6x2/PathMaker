@@ -15,7 +15,7 @@ Every page shows a banner above the chat saying that the user is talking to an A
 | Data | Where it comes from | Where it is stored |
 | --- | --- | --- |
 | Anonymous user id | Google sign-in (the `sub` identifier) | MongoDB Atlas, as the key of every record |
-| Profile: field of study, interests, availability, goals | Extracted by the model from what the student writes | MongoDB Atlas, user record |
+| Profile: field of study, interests, companies of interest, availability, goals | Extracted by the model from what the student writes | MongoDB Atlas, user record |
 | CV data: name, contacts, location, education, experience, skills, projects, languages and more | Extracted by the model from an uploaded CV | MongoDB Atlas, user record |
 | Uploaded files (PDF, images, audio) | Uploaded by the student | MongoDB Atlas, files collection |
 | Conversations: the student's messages and the assistant's answers, with a title taken from the first message | The chat | MongoDB Atlas, conversations collection |
@@ -25,12 +25,13 @@ We do not store the student's Google name or email and we hold no passwords: sig
 
 ## Purpose and access
 
-The data is used only to match companies, plan the student's visits and answer their questions. Every read and write in the storage layer filters on the user id, so a user only reaches their own profile, CV, files and conversations. Five automated tests with two fictional users (`tests/test_isolation.py`) check that one user cannot read, change or delete the profile, CV, files or conversations of the other and that deleting an account leaves other users untouched.
+The data is used only to match companies, plan the student's visits and answer their questions. Every read and write in the storage layer filters on the user id, so a user only reaches their own profile, CV, files and conversations. Five automated tests with two fictional users (`tests/test_isolation.py`) check that one user cannot read, change or delete the profile, CV, files or conversations of the other and that deleting an account leaves other users untouched. The evaluation script (`evals/run_evals.py`) only uses fictional students, created for each case and deleted afterwards.
 
 ## Retention and deletion
 
 - **Delete a chat:** the conversation and the files attached to it are removed.
 - **Delete the account:** the user record (profile and CV), all files and all conversations are removed. The student confirms with a Yes or Cancel click first.
+- **Delete your data in the chat:** the student can write "delete everything" to the assistant. The app shows what will be deleted (profile, CV, schedule and feedback) and waits for the student to answer yes. Conversations and uploaded files are not deleted this way: they go when the student deletes the chat or the account, or after 30 days without use.
 - **Automatic expiry:** data is deleted 30 days after the student's last use, through a MongoDB TTL index on a `last_active` date, set on the user record (profile and CV), on every conversation and on every file. The date is refreshed when the student opens the app and whenever data is saved. MongoDB deletes expired documents in the background, about once a minute. The sign-in page states the 30 days before the student signs in. Automated tests (`tests/test_expiry.py`) check the three indexes and the date refresh and a slow test backdates an account to 31 days ago and confirms that MongoDB deletes it while another user's data stays (run on 30 December 2026: 7 passed).
 
 ## Third-party services

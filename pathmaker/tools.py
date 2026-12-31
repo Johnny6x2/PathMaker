@@ -128,6 +128,7 @@ class StudentTools:
         self.asked = {}  # changes proposed in the previous message, which the student can now accept
         self.done = []
         self.warnings = {}  # company -> correction shown under its feedback
+        self.repeated = False
 
     def new_message(self):
         self.asked, self.pending = self.pending, {}
@@ -135,7 +136,7 @@ class StudentTools:
 
     def _approved(self, key, value, confirmed):
         # the model can't confirm by itself: the change must have been proposed one message before
-        if confirmed and key in self.asked:
+        if confirmed and key in self.asked and not self.repeated:
             return True
         self.pending[key] = value
         return False

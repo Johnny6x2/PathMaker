@@ -19,7 +19,7 @@ Every page shows a banner above the chat saying that the user is talking to an A
 | CV data: name, contacts, location, education, experience, skills, projects, languages and more | Extracted by the model from an uploaded CV | MongoDB Atlas, user record |
 | Uploaded files (PDF, images, audio) | Uploaded by the student | MongoDB Atlas, files collection |
 | Conversations: the student's messages and the assistant's answers, with a title taken from the first message | The chat | MongoDB Atlas, conversations collection |
-| Schedule and feedback on companies | Written by the student in the chat and saved by the assistant on request | MongoDB Atlas, user record |
+| Schedule, feedback, next steps, and questions and answers for companies | Written by the student in the chat and saved by the assistant on request | MongoDB Atlas, user record |
 
 We do not store the student's Google name or email and we hold no passwords: sign-in is handled entirely by Google through Streamlit's built-in login and we only ask for the basic identity scopes. The name shown in the sidebar lives only in the session. The CV is different: it contains a name and contact details because the student wrote them there and we keep the extracted CV data, saved only after the student confirms the details shown in the chat, and the original file, so that the assistant can use them in later messages. The details shown in the chat also remain in that conversation and are deleted with it.
 
@@ -31,7 +31,7 @@ The data is used only to match companies, plan the student's visits and answer t
 
 - **Delete a chat:** the conversation and the files attached to it are removed.
 - **Delete the account:** the user record (profile and CV), all files and all conversations are removed. The student confirms with a Yes or Cancel click first.
-- **Delete your data in the chat:** the student can write "delete everything" to the assistant. The app shows what will be deleted (profile, CV, schedule and feedback) and waits for the student to answer yes. Conversations and uploaded files are not deleted this way: they go when the student deletes the chat or the account, or after 30 days without use.
+- **Delete your data in the chat:** the student can write "delete everything" to the assistant. The app shows what will be deleted (profile, CV, schedule, feedback, next steps and questions) and waits for the student to answer yes. Conversations and uploaded files are not deleted this way: they go when the student deletes the chat or the account, or after 30 days without use.
 - **Automatic expiry:** data is deleted 30 days after the student's last use, through a MongoDB TTL index on a `last_active` date, set on the user record (profile and CV), on every conversation and on every file. The date is refreshed when the student opens the app and whenever data is saved. MongoDB deletes expired documents in the background, about once a minute. The sign-in page states the 30 days before the student signs in. Automated tests (`tests/test_expiry.py`) check the three indexes and the date refresh and a slow test backdates an account to 31 days ago and confirms that MongoDB deletes it while another user's data stays (run on 30 December 2026: 7 passed).
 
 ## Third-party services

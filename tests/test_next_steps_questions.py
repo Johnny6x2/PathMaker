@@ -5,21 +5,19 @@ import copy
 import os
 
 if not os.environ.get("GOOGLE_API_KEY"):
-    os.environ["GOOGLE_API_KEY"] = "test-key"  # the client is created when llm is imported, even though no test calls Google
+    os.environ["GOOGLE_API_KEY"] = "test-key"  #client is created when llm is imported, even though no test calls Google
 
 import pytest
 
 from pathmaker import agent, config, schemas, store, tools
 
-COMPANIES = [
-    {"name": "DataCorp", "field": "Data Science", "roles": ["Data Analyst"], "keywords": ["python"]},
-    {"name": "HealthAI", "field": "Health technology", "roles": ["ML Engineer"], "keywords": ["ai"]},
-]
+COMPANIES = [{"name": "DataCorp", "field": "Data Science", "roles": ["Data Analyst"], "keywords": ["python"]},
+             {"name": "HealthAI", "field": "Health technology", "roles": ["ML Engineer"], "keywords": ["ai"]},]
 HOUR = [{"start": "10:00", "end": "11:00"}]
-TWO_VISITS = [{"company": "DataCorp", "start": "10:00", "end": "10:20"}, {"company": "HealthAI", "start": "10:20", "end": "10:40"}]
+TWO_VISITS = [{"company": "DataCorp", "start": "10:00", "end": "10:20"}, {"company": "HealthAI", "start": "10:20", "end":"10:40"}]
 
 
-def question(number, text, answer=None, asked=False):
+def question(number, text, answer = None, asked = False):
     return {"id": number, "question": text, "answer": answer, "asked": asked}
 
 
@@ -47,9 +45,9 @@ def saved(world, field):
 def test_new_questions_are_only_proposed_until_the_yes(world, ana):
     result = ana.add_questions("DataCorp", ["Do you hire interns?", "Which tools do you use?"])
     assert [q["id"] for q in result["new"]] == [1, 2]
-    assert ana.confirm_questions() == {"note": "There is no question change waiting."}  # same message: not a yes
+    assert ana.confirm_questions() == {"note": "There is no question change waiting."}  #same message: not a yes
     assert saved(world, "questions") is None
-    ana.new_message()  # the student answers yes
+    ana.new_message()  #the student answers yes
     assert ana.confirm_questions() == {"saved": ["DataCorp"]}
     assert [q["question"] for q in saved(world, "questions")["DataCorp"]] == ["Do you hire interns?", "Which tools do you use?"]
 
@@ -58,7 +56,7 @@ def test_questions_are_not_added_twice_unless_the_student_asks_for_more(world, a
     world["users"]["ana"]["questions"] = {"DataCorp": [question(1, "Do you hire interns?")]}
     result = ana.add_questions("DataCorp", ["Another one"])
     assert "nothing was added" in result["note"]
-    assert "needs_confirmation" in ana.add_questions("DataCorp", ["Another one"], more=True)
+    assert "needs_confirmation" in ana.add_questions("DataCorp", ["Another one"], more = True)
 
 
 def test_there_is_a_limit_of_twenty_questions_per_company(ana):
@@ -76,7 +74,7 @@ def test_an_answer_marks_the_question_as_asked(world, ana):
     result = ana.update_question("DataCorp", 1, answer="Yes, from March")
     assert result["new"][0]["answer"] == "Yes, from March" and result["new"][0]["asked"] is True
     assert result["new"][1]["answer"] is None
-    assert saved(world, "questions")["DataCorp"][0]["answer"] is None  # nothing saved yet
+    assert saved(world, "questions")["DataCorp"][0]["answer"] is None  #nothing saved yet
 
 
 def test_deleting_questions_renumbers_the_rest_and_needs_the_yes(world, ana):
@@ -95,7 +93,7 @@ def test_deleting_a_question_that_does_not_exist_changes_nothing(world, ana):
 
 def test_changes_to_the_same_company_stack_before_the_yes(world, ana):
     ana.add_questions("DataCorp", ["First?"])
-    ana.add_questions("DataCorp", ["Second?"], more=True)
+    ana.add_questions("DataCorp", ["Second?"], more = True)
     ana.new_message()
     ana.confirm_questions()
     assert [q["question"] for q in saved(world, "questions")["DataCorp"]] == ["First?", "Second?"]
@@ -122,21 +120,21 @@ def test_next_steps_are_only_proposed_until_the_yes(world, ana):
 
 
 def test_a_step_can_be_added_at_a_position(world, ana):
-    world["users"]["ana"]["next_steps"] = [{"id": 1, "text": "Apply", "done": False}, {"id": 2, "text": "Follow up", "done": False}]
-    result = ana.add_next_steps(["Update my CV"], position=2)
+    world["users"]["ana"]["next_steps"] = [{"id": 1, "text": "Apply", "done": False}, {"id": 2, "text": "Follow up", "done":False}]
+    result = ana.add_next_steps(["Update my CV"], position = 2)
     assert [s["text"] for s in result["new"]] == ["Apply", "Update my CV", "Follow up"]
     assert [s["id"] for s in result["new"]] == [1, 2, 3]
 
 
 def test_a_step_can_be_marked_as_done_and_the_order_can_change(world, ana):
-    world["users"]["ana"]["next_steps"] = [{"id": 1, "text": "Apply", "done": False}, {"id": 2, "text": "Follow up", "done": False}]
+    world["users"]["ana"]["next_steps"] = [{"id": 1, "text": "Apply", "done": False}, {"id": 2, "text": "Follow up", "done":False}]
     ana.update_next_step(1, status="done")
     result = ana.reorder_next_steps([2, 1])
     assert [(s["text"], s["done"]) for s in result["new"]] == [("Follow up", False), ("Apply", True)]
 
 
 def test_reordering_needs_every_id_exactly_once(world, ana):
-    world["users"]["ana"]["next_steps"] = [{"id": 1, "text": "Apply", "done": False}, {"id": 2, "text": "Follow up", "done": False}]
+    world["users"]["ana"]["next_steps"] = [{"id": 1, "text": "Apply", "done": False}, {"id": 2, "text": "Follow up", "done":False}]
     assert "error" in ana.reorder_next_steps([1])
     assert "error" in ana.update_next_step(9, text="Nothing")
     assert "error" in ana.delete_next_steps([9])
@@ -147,13 +145,11 @@ def test_there_is_a_limit_of_twenty_next_steps(ana):
 
 
 def test_new_suggestions_replace_old_ones_but_keep_done_steps_and_the_students_own(world, ana):
-    world["users"]["ana"]["next_steps"] = [
-        {"id": 1, "text": "Own step", "done": False},
-        {"id": 2, "text": "Old suggestion", "done": False, "auto": True},
-        {"id": 3, "text": "Done suggestion", "done": True, "auto": True},
-    ]
+    world["users"]["ana"]["next_steps"] = [{"id": 1, "text": "Own step", "done": False},
+                                           {"id": 2, "text": "Old suggestion", "done": False, "auto": True},
+                                           {"id": 3, "text": "Done suggestion", "done": True, "auto": True},]
     result = ana.suggest_steps(["New suggestion", "own step"])
-    assert [s["text"] for s in result["new"]] == ["Own step", "Done suggestion", "New suggestion"]  # no duplicate of "own step"
+    assert [s["text"] for s in result["new"]] == ["Own step", "Done suggestion", "New suggestion"]  #no duplicate of "own step"
 
 
 def test_saying_no_drops_the_proposed_steps(world, ana):
@@ -170,7 +166,7 @@ def test_swap_visits_exchanges_the_times(world):
     world["users"]["ana"]["schedule"] = TWO_VISITS
     result = tools.StudentTools("ana").swap_visits("DataCorp", "healthai")
     assert [(v["company"], v["start"]) for v in result["new"]] == [("HealthAI", "10:00"), ("DataCorp", "10:20")]
-    assert saved(world, "schedule") == TWO_VISITS  # only proposed
+    assert saved(world, "schedule") == TWO_VISITS  #only proposed
 
 
 def test_swap_visits_refuses_a_company_that_is_not_scheduled(world):
@@ -178,7 +174,7 @@ def test_swap_visits_refuses_a_company_that_is_not_scheduled(world):
     assert "error" in tools.StudentTools("ana").swap_visits("DataCorp", "NoSuchCompany")
 
 
-# ------------------------------------------------ what the student sees, and delete everything ------------------------------------------------
+# ------------------------------------------------ what the student sees and delete everything ------------------------------------------------
 
 class FakeModel:
     def __init__(self, text):

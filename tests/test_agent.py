@@ -30,6 +30,7 @@ def setup(monkeypatch):
         model = FakeModel(answers)
         monkeypatch.setattr(store, "load_conversation", lambda user_id, conversation_id: [])
         monkeypatch.setattr(store, "load_user", lambda user_id: {})
+        monkeypatch.setattr(store, "load_companies", lambda: [])  # update_profile checks company names against the fair's companies
         monkeypatch.setattr(store, "save_user", lambda user_id, data: None)
         monkeypatch.setattr(store, "save_conversation", lambda user_id, conversation_id, messages: saved.update(messages=list(messages)))
         monkeypatch.setattr(agent.llm, "start_chat", lambda **kwargs: object())

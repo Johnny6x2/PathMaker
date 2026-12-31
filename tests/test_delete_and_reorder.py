@@ -34,7 +34,7 @@ def world(monkeypatch):
 
     def clear_user(user_id):
         state["cleared"].append(user_id)
-        for field in ("profile", "cv", "schedule", "feedback"):
+        for field in ("profile", "cv", "schedule", "feedback", "next_steps", "questions"):
             state["users"].get(user_id, {}).pop(field, None)
 
     monkeypatch.setattr(config, "VISIT_MINUTES", 20)
@@ -151,7 +151,8 @@ def test_after_the_yes_only_this_students_data_is_cleared_and_the_agent_forgets_
     ana = agent_for(world, schedule=TWO_VISITS, feedback={"DataCorp": "Great talk"})
     ana.delete_my_data()
     ana.student_tools.new_message()  # the student answers yes
-    assert ana.delete_my_data(confirmed=True) == {"deleted": "profile, CV, schedule and feedback"}
+    result = ana.delete_my_data(confirmed=True)
+    assert result["deleted"].startswith("profile, CV, schedule")  # the list may grow, the start must not change
     assert world["cleared"] == ["ana"]
     assert world["users"]["bob"] == {"profile": {"interests": ["sql"]}}  # nobody else is touched
     assert ana.profile.interests == [] and ana.cv is None

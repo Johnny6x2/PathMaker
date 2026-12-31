@@ -1,4 +1,4 @@
-"""store.clear_user removes the profile, CV, schedule and feedback of one user and nothing else.
+"""store.clear_user removes the profile, CV, schedule, feedback, next steps and questions of one user and nothing else.
 Runs against the real cluster, in a temporary database that is dropped at the end. Skipped when MONGODB_URI is not set."""
 import uuid
 
@@ -12,7 +12,9 @@ pytestmark = pytest.mark.skipif(not config.MONGODB_URI, reason="MONGODB_URI is n
 
 CHAT = [{"role": "user", "text": "Hello"}, {"role": "model", "text": "Hi!"}]
 FULL = {"profile": {"field_of_study": "Data Science"}, "cv": {"name": "Fictional Person"},
-        "schedule": [{"company": "DataCorp", "start": "10:00", "end": "10:20"}], "feedback": {"DataCorp": "Great talk"}}
+        "schedule": [{"company": "DataCorp", "start": "10:00", "end": "10:20"}], "feedback": {"DataCorp": "Great talk"},
+        "next_steps": [{"id": 1, "text": "Email DataCorp", "done": False}],
+        "questions": {"DataCorp": [{"id": 1, "question": "Do you hire interns?", "answer": None, "asked": False}]}}
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -32,7 +34,7 @@ def temporary_database():
     config.MONGODB_DB = original
 
 
-def test_clear_user_removes_the_four_fields_and_keeps_the_account_alive():
+def test_clear_user_removes_all_the_saved_fields_and_keeps_the_account_alive():
     user = f"ana-{uuid.uuid4().hex[:8]}"
     store.save_user(user, FULL)
     store.clear_user(user)

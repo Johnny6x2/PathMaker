@@ -123,7 +123,9 @@ def test_a_step_can_be_added_at_a_position(world, ana):
     world["users"]["ana"]["next_steps"] = [{"id": 1, "text": "Apply", "done": False}, {"id": 2, "text": "Follow up", "done":False}]
     result = ana.add_next_steps(["Update my CV"], position = 2)
     assert [s["text"] for s in result["new"]] == ["Apply", "Update my CV", "Follow up"]
-    assert [s["id"] for s in result["new"]] == [1, 2, 3]
+    ana.new_message()  #the numbers follow the new order when the student sees the list
+    ana.confirm_next_steps()
+    assert [(s["id"], s["text"]) for s in saved(world, "next_steps")] == [(1, "Apply"), (2, "Update my CV"), (3, "Follow up")]
 
 
 def test_a_step_can_be_marked_as_done_and_the_order_can_change(world, ana):
@@ -212,7 +214,12 @@ def test_a_claim_that_steps_or_questions_were_saved_is_not_shown_when_nothing_wa
 def test_delete_everything_lists_and_removes_the_steps_and_questions(world, the_agent, monkeypatch):
     world["users"]["ana"]["next_steps"] = [{"id": 1, "text": "Email DataCorp", "done": False}]
     world["users"]["ana"]["questions"] = {"DataCorp": [question(1, "Do you hire interns?")]}
-    the_agent.student_tools.pending[("delete_data",)] = True
+
+    def send(chat, content):  # the model calls the tool while it answers, like in the real app
+        the_agent.delete_my_data()
+        return FakeModel("Are you sure?").send(chat, content)
+
+    monkeypatch.setattr(agent.llm, "send", send)
     answer = the_agent.reply("Delete everything")
     assert "Next step: Email DataCorp" in answer
     assert "Question for DataCorp: Do you hire interns? (answer: none)" in answer

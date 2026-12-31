@@ -128,9 +128,22 @@ class StudentTools:
         self.asked = {}  # changes proposed in the previous message, which the student can now accept
         self.done = []
         self.warnings = {}  # company -> correction shown under its feedback
+        self.message = ""  # the student's latest message
+        self.deleted = {}  # numbers deleted in this message, for each list of next steps or questions
+        self.deleted_before = {}  # the same for the proposal that is waiting
 
     def new_message(self):
+        self.renumber()
         self.asked, self.pending = self.pending, {}
+        self.deleted_before = {key: numbers for key, numbers in {**self.deleted_before, **self.deleted}.items() if key in self.asked}
+        self.deleted = {}
+        self.done = []
+
+    def undo_message(self):
+        """The answer failed, so the student only saw an error. What they were asked before still waits for their yes,
+        and what was proposed in the failed answer is forgotten, because they never saw it."""
+        self.asked, self.pending = {}, self.asked
+        self.deleted = {}
         self.done = []
 
     def _approved(self, key, value, confirmed):
@@ -157,14 +170,79 @@ class StudentTools:
     def reject(self, kind: str, company: str = "") -> dict:
         """Drop a waiting change the student said no to.
         kind: feedback, delete_feedback, schedule, steps, questions, availability, cv or delete_data. Empty company means all of that kind."""
-        for key in list(self.asked):
-            if key[0] == kind and (not company or company.lower() in str(key).lower()):
-                del self.asked[key]
+        kind = {"next_steps": "steps", "next_step": "steps", "step": "steps", "question": "questions"}.get(kind.strip().lower(), kind.strip().lower())
+        if kind == "schedule" and company:
+            return {"error": "Nothing was dropped. To drop one visit use remove_from_schedule. To drop the whole proposal, leave company empty."}
+        by_company = kind in ("feedback", "delete_feedback", "questions")
+        dropped = [key for key in self.asked if key[0] == kind and (not by_company or company.lower() in key[1].lower())]
+        if not dropped:
+            return {"error": f"Nothing was dropped. These are waiting: {sorted({key[0] for key in self.asked}) or 'none'}."}
+        for key in dropped:
+            del self.asked[key]
         return {"dropped": kind}
 
     def keep_unanswered(self):
         for key, value in self.asked.items():
-            self.pending.setdefault(key, value)
+            if key[0] != "delete_data":  # only the very next message can accept it, so a later yes never deletes everything
+                self.pending.setdefault(key, value)
+
+    # --- Numbers of the questions and next steps ---
+    # While the assistant answers, every item keeps the number the student saw: in "delete 2 and 3", 3 is still the same
+    # item after 2 is gone. renumber() makes them 1, 2, 3... again just before the list is shown.
+
+    def renumber(self):
+        for key, items in self.pending.items():
+            if key[0] in ("steps", "questions"):
+                self.pending[key] = [{**item, "id": number} for number, item in enumerate(items, 1)]
+
+    def _number_new(self, items, before):
+        """Gives the new items (id 0) the next free numbers."""
+        free = max((item["id"] for item in before + items), default=0)
+        numbered = []
+        for item in items:
+            if not item["id"]:
+                free += 1
+                item = {**item, "id": free}
+            numbered.append(item)
+        return numbered
+
+    def _delete(self, key, items, numbers):
+        """The list without those numbers, or an error for the model. After "yes, and also add X" Gemini often repeats
+        the "delete 2 and 3" of the message before, but those numbers now belong to other items. So a number that was just
+        deleted is only accepted if the student writes it again."""
+        repeated = set(numbers) & self.deleted_before.get(key, set())
+        if any(not re.search(rf"\b{number}\b", self.message) for number in repeated):
+            return None, {"error": "Nothing was deleted: that deletion was already done in the change before, and those numbers are now other items. "
+                                   "Don't try again. Only if the student's latest message asks to delete something else, ask them for its number."}
+        left = [item for item in items if item["id"] not in numbers]
+        if len(left) == len(items):
+            return None, {"error": "None of those numbers are in the list."}
+        self.deleted[key] = self.deleted.get(key, set()) | set(numbers)
+        return left, None
+
+    def _index(self, items, position):
+        """Where to insert so the new item goes just before number `position`. 0 or a number after the last one = at the end."""
+        if position <= 0:
+            return len(items)
+        ids = [item["id"] for item in items]
+        if position in ids:
+            return ids.index(position)
+        return max((i + 1 for i, number in enumerate(ids) if number < position), default=0)
+
+    def _status(self, status, yes, no):
+        """True, False, or None if the word is not clear."""
+        word = status.strip().lower()
+        return True if word in yes else False if word in no else None
+
+    def _confirm(self, key, save):
+        """Saves what the student accepted. If saving fails it keeps waiting. Something new, proposed in this same message
+        ("yes, and also add X"), keeps waiting for its own yes."""
+        value = self.asked[key]
+        save(value)
+        del self.asked[key]
+        if self.pending.get(key) == value:
+            del self.pending[key]
+        self.done.append(True)
 
 
 
@@ -203,12 +281,10 @@ class StudentTools:
     @_safe
     def confirm_schedule(self) -> dict:
         """Save the schedule proposed in your previous reply. Call only after the student said yes."""
-        new = self.asked.pop(("schedule",), None)
+        new = self.asked.get(("schedule",))
         if new is None:
             return {"note": "There is no schedule waiting."}
-        store.save_user(self.user_id, {"schedule": new})
-        self.pending.pop(("schedule",), None)
-        self.done.append(True)
+        self._confirm(("schedule",), lambda visits: store.save_user(self.user_id, {"schedule": visits}))
         return {"saved_schedule": new}
 
     @_safe
@@ -372,8 +448,9 @@ class StudentTools:
         return self.pending.get(key, self.asked.get(key, saved))
 
     def _propose_questions(self, company, new):
-        new = [{**q, "id": number} for number, q in enumerate(new, 1)]
-        self.pending[("questions", company)] = new
+        key = ("questions", company)
+        new = self._number_new(new, self.asked.get(key, self._user().get("questions", {}).get(company, [])))
+        self.pending[key] = new
         return {"needs_confirmation": "Save these questions?", "company": company, "new": new}
 
     @_safe
@@ -400,7 +477,7 @@ class StudentTools:
         if len(questions) + len(texts) > 20:
             return {"error": f"The limit is 20 questions per company and there are {len(questions)}. Nothing was added."}
         added = [{"id": 0, "question": t, "answer": None, "asked": False} for t in texts]
-        index = position - 1 if position > 0 else len(questions)
+        index = self._index(questions, position)
         return self._propose_questions(found["name"], questions[:index] + added + questions[index:])
 
     @_safe
@@ -420,19 +497,22 @@ class StudentTools:
             question["answer"] = answer
             question["asked"] = True
         if status:
-            question["asked"] = status == "asked"
+            asked = self._status(status, ("asked", "done", "answered", "yes"), ("not asked", "not done", "unasked", "to do", "no"))
+            if asked is None:
+                return {"error": 'Nothing was changed. status must be "asked" or "not asked".'}
+            question["asked"] = asked
         return self._propose_questions(found["name"], questions)
 
     @_safe
     def delete_questions(self, company: str, question_ids: list[int]) -> dict:
-        """Propose deleting questions of one company by number."""
+        """Propose deleting questions of one company. question_ids: the numbers the student saw, they don't change while you answer."""
         found = _find_company(company)
         if found is None:
             return {"error": f"Company '{company}' not found."}
         questions = self._questions(found["name"])
-        new = [q for q in questions if q["id"] not in question_ids]
-        if len(new) == len(questions):
-            return {"error": "None of those numbers are in the list."}
+        new, error = self._delete(("questions", found["name"]), questions, question_ids)
+        if error:
+            return error
         return self._propose_questions(found["name"], new)
 
     @_safe
@@ -444,10 +524,8 @@ class StudentTools:
             return {"note": "There is no question change waiting."}
         saved = self._user().get("questions", {})
         for key in keys:
-            saved[key[1]] = self.asked.pop(key)
-            self.pending.pop(key, None)
-        store.save_user(self.user_id, {"questions": saved})
-        self.done.append(True)
+            saved[key[1]] = self.asked[key]
+            self._confirm(key, lambda _: store.save_user(self.user_id, {"questions": saved}))
         return {"saved": [k[1] for k in keys]}
 
 
@@ -495,31 +573,33 @@ class StudentTools:
         if text:
             step["text"] = text
         if status:
-            step["done"] = status == "done"
+            done = self._status(status, ("done", "completed", "complete", "finished", "yes"),
+                                ("not done", "undone", "to do", "todo", "not completed", "incomplete", "pending", "no"))
+            if done is None:
+                return {"error": 'Nothing was changed. status must be "done" or "not done".'}
+            step["done"] = done
         return self._propose_steps(steps)
 
     @_safe
     def delete_next_steps(self, step_ids: list[int]) -> dict:
-        """Propose deleting next steps by id."""
+        """Propose deleting next steps. step_ids: the numbers the student saw, they don't change while you answer."""
         steps = self._steps()
-        new = [s for s in steps if s["id"] not in step_ids]
-        if len(new) == len(steps):
-            return {"error": "None of those ids are in the list."}
+        new, error = self._delete(("steps",), steps, step_ids)
+        if error:
+            return error
         return self._propose_steps(new)
 
     @_safe
     def confirm_next_steps(self) -> dict:
         """Save the next steps list proposed in your previous reply. Call only after the student said yes."""
-        new = self.asked.pop(("steps",), None)
+        new = self.asked.get(("steps",))
         if new is None:
             return {"note": "There is no next steps change waiting."}
-        store.save_user(self.user_id, {"next_steps": new})
-        self.pending.pop(("steps",), None)
-        self.done.append(True)
+        self._confirm(("steps",), lambda steps: store.save_user(self.user_id, {"next_steps": steps}))
         return {"saved_next_steps": new}
 
     def _propose_steps(self, new):
-        new = [{**s, "id": number} for number, s in enumerate(new, 1)]
+        new = self._number_new(new, self.asked.get(("steps",), self._user().get("next_steps", [])))
         self.pending[("steps",)] = new
         return {"needs_confirmation": "Save this list of next steps?", "new": new}
 
@@ -531,7 +611,7 @@ class StudentTools:
         if len(steps) + len(texts) > 20:
             return {"error": f"The limit is 20 next steps and there are {len(steps)}. Nothing was added."}
         added = [{"id": 0, "text": t, "done": False} for t in texts]
-        index = position - 1 if position > 0 else len(steps)
+        index = self._index(steps, position)
         return self._propose_steps(steps[:index] + added + steps[index:])
 
     @_safe
@@ -558,8 +638,9 @@ class StudentTools:
             return {"waiting_for_yes": "The app shows this text and asks yes/no. Don't write either yourself.",
                     "company": found["name"]}
         saved = self._user().get("feedback", {})
-        saved[found["name"]] = self.asked.pop(key)  # exactly the text the student accepted
+        saved[found["name"]] = self.asked[key]  # exactly the text the student accepted
         store.save_user(self.user_id, {"feedback": saved})
+        del self.asked[key]  # only after saving: if the database fails, their yes can be tried again
         self.done.append(True)
         return {"saved": found["name"]}
 
@@ -579,8 +660,8 @@ class StudentTools:
         if not self._approved(("delete_feedback", name), True, confirmed):
             return {"needs_confirmation": "Delete this feedback?", "company": name, "feedback": saved[name]}
         del saved[name]
-        self.asked.pop(("delete_feedback", name), None)
         store.save_user(self.user_id, {"feedback": saved})
+        self.asked.pop(("delete_feedback", name), None)
         self.done.append(True)
         return {"deleted": name}
 

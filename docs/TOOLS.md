@@ -24,7 +24,9 @@ These are the tools the assistant can use during a chat. Tools that save or dele
 
 **adjust_schedule** moves or removes visits when the student's free time changes.
 
-**reorder_schedule** changes the order of the visits, for example "HealthAI after DataCorp". The visits swap the times they already have.
+**reorder_schedule** changes the order of the visits, for example "HealthAI after DataCorp". The visits share the times they already have.
+
+**swap_visits** swaps the times of two visits, for requests like "swap DataCorp and HealthAI".
 
 **confirm_schedule** saves the schedule the assistant proposed, after the student says yes. The schedule tools above only propose changes.
 
@@ -32,13 +34,45 @@ These are the tools the assistant can use during a chat. Tools that save or dele
 
 **confirm_availability** saves the student's new free time after they say yes. Saved visits that no longer fit are moved, or removed if there is no free time left.
 
-**reject** drops a change that is waiting for an answer when the student says no. It works for the schedule, free time, feedback, deleting feedback, the CV and deleting all the data.
+**reject** drops a change that is waiting for an answer when the student says no. It works for the schedule, free time, questions, next steps, feedback, deleting feedback, the CV and deleting all the data.
 
-## Visits and feedback
+## Questions and answers
+
+Each company can have up to 20 questions. The tools that add, change or delete them only propose the change.
 
 **generate_questions** writes five questions the student can ask at a company's stand.
 
-**suggest_next_step** suggests what to do after a visit: send an email, send a LinkedIn message, go to the Open Day or apply.
+**get_questions** shows the saved questions and answers, for one company or for all of them.
+
+**add_questions** adds questions for a company, written by the assistant or by the student.
+
+**update_question** changes the text of a question, writes down the company's answer, or marks the question as asked or not asked.
+
+**delete_questions** deletes questions of one company by their number.
+
+**confirm_questions** saves the proposed question changes after the student says yes.
+
+## Next steps
+
+The student has one list of next steps, with up to 20 items. The tools that add, change, delete or reorder them only propose the change.
+
+**suggest_next_step** suggests one to three steps after a visit: send an email, send a LinkedIn message, go to the Open Day or apply.
+
+**suggest_steps** suggests what the student can do now. New suggestions replace the old ones, but the student's own steps and the ones already done stay.
+
+**get_next_steps** shows the saved next steps and whether each one is done.
+
+**add_next_steps** adds steps to the list, at the end or at a chosen position.
+
+**update_next_step** changes the text of a step, or marks it as done or not done.
+
+**delete_next_steps** deletes steps by their number.
+
+**reorder_next_steps** changes the order of the steps.
+
+**confirm_next_steps** saves the proposed list after the student says yes.
+
+## Feedback
 
 **save_feedback** saves what the student thought of a company.
 
@@ -56,4 +90,4 @@ These are the tools the assistant can use during a chat. Tools that save or dele
 
 ## Personal data
 
-**delete_my_data** deletes the student's profile, CV, schedule and feedback. The app first lists what will be deleted and waits for a yes. Past chats and uploaded files stay.
+**delete_my_data** deletes the student's profile, CV, schedule, feedback, next steps and questions. The app first lists what will be deleted and waits for a yes. Past chats and uploaded files stay.

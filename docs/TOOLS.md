@@ -24,6 +24,12 @@ These are the tools the assistant can use during a chat. Tools that save or dele
 
 **adjust_schedule** moves or removes visits when the student's free time changes.
 
+**confirm_schedule** saves the schedule the assistant proposed, after the student says yes. The schedule tools above only propose changes.
+
+## Confirmations
+
+**reject** drops a change that is waiting for an answer when the student says no. It works for the schedule, free time, feedback, deleting feedback and the CV.
+
 ## Visits and feedback
 
 **generate_questions** writes five questions the student can ask at a company's stand.

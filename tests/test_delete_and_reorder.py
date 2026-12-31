@@ -1,0 +1,185 @@
+"""Tests for two tools that change what a student has saved: delete_my_data (the agent) and reorder_schedule (the schedule tools).
+A fake store keeps everything in a dict, so no key, network or database is needed."""
+import copy
+import os
+
+if not os.environ.get("GOOGLE_API_KEY"):
+    os.environ["GOOGLE_API_KEY"] = "test-key"  # the client is created when llm is imported, even though no test calls Google
+
+import pytest
+
+from pathmaker import agent, config, store, tools
+
+COMPANIES = [
+    {"name": "DataCorp", "field": "Data Science", "roles": ["Data Analyst"], "keywords": ["python"]},
+    {"name": "HealthAI", "field": "Health technology", "roles": ["ML Engineer"], "keywords": ["ai"]},
+    {"name": "BuildCo", "field": "Civil engineering", "roles": ["Site engineer"], "keywords": ["construction"]},
+]
+HOUR = [{"start": "10:00", "end": "11:00"}]
+TWO_VISITS = [{"company": "DataCorp", "start": "10:00", "end": "10:20"}, {"company": "HealthAI", "start": "10:20", "end": "10:40"}]
+
+
+class FakeModel:
+    def __init__(self, answers):
+        self.answers = list(answers)
+
+    def send(self, chat, content):
+        return type("Response", (), {"text": self.answers.pop(0)})()
+
+
+@pytest.fixture
+def world(monkeypatch):
+    """A fake database with one student, Ana. world["users"] is what is stored, world["cleared"] lists the users whose data was cleared."""
+    state = {"users": {}, "cleared": [], "patch": monkeypatch}
+
+    def clear_user(user_id):
+        state["cleared"].append(user_id)
+        for field in ("profile", "cv", "schedule", "feedback"):
+            state["users"].get(user_id, {}).pop(field, None)
+
+    monkeypatch.setattr(config, "VISIT_MINUTES", 20)
+    monkeypatch.setattr(store, "load_companies", lambda: copy.deepcopy(COMPANIES))
+    monkeypatch.setattr(store, "load_user", lambda user_id: copy.deepcopy(state["users"].get(user_id)))
+    monkeypatch.setattr(store, "save_user", lambda user_id, data: state["users"].setdefault(user_id, {}).update(copy.deepcopy(data)))
+    monkeypatch.setattr(store, "clear_user", clear_user)
+    monkeypatch.setattr(store, "load_conversation", lambda user_id, conversation_id: [])
+    monkeypatch.setattr(store, "save_conversation", lambda user_id, conversation_id, messages: None)
+    monkeypatch.setattr(agent.llm, "start_chat", lambda **kwargs: object())
+    return state
+
+
+def student(world, **saved):
+    world["users"]["ana"] = {"profile": {"availability": HOUR, "interests": ["python"]}, **saved}
+    return tools.StudentTools("ana")
+
+
+def times(visits):
+    return [(v["company"], v["start"], v["end"]) for v in visits]
+
+
+# ------------------------------------------------ reorder_schedule ------------------------------------------------
+
+def test_reorder_swaps_the_companies_and_keeps_the_times(world):
+    ana = student(world, schedule=TWO_VISITS)
+    result = ana.reorder_schedule(["HealthAI", "DataCorp"])
+    assert times(result["new"]) == [("HealthAI", "10:00", "10:20"), ("DataCorp", "10:20", "10:40")]
+
+
+def test_reorder_only_proposes_and_saves_nothing_before_the_yes(world):
+    ana = student(world, schedule=TWO_VISITS)
+    ana.reorder_schedule(["HealthAI", "DataCorp"])
+    assert world["users"]["ana"]["schedule"] == TWO_VISITS
+    ana.new_message()  # the student answers yes
+    ana.confirm_schedule()
+    assert times(world["users"]["ana"]["schedule"])[0] == ("HealthAI", "10:00", "10:20")
+
+
+def test_reorder_ignores_capital_letters(world):
+    result = student(world, schedule=TWO_VISITS).reorder_schedule(["healthai", "DATACORP"])
+    assert [v["company"] for v in result["new"]] == ["HealthAI", "DataCorp"]
+
+
+def test_reorder_refuses_a_company_that_is_not_scheduled(world):
+    result = student(world, schedule=TWO_VISITS).reorder_schedule(["BuildCo", "DataCorp"])
+    assert "BuildCo" in result["error"] and "add_to_schedule" in result["error"]
+
+
+def test_reorder_works_on_a_proposal_that_is_not_saved_yet(world):
+    ana = student(world)
+    ana.build_schedule(["DataCorp", "HealthAI"])  # proposed in this same message
+    result = ana.reorder_schedule(["HealthAI", "DataCorp"])
+    assert [v["company"] for v in result["new"]] == ["HealthAI", "DataCorp"]
+    assert "schedule" not in world["users"]["ana"]
+
+
+def test_reorder_keeps_the_visits_that_are_not_mentioned_in_place(world):
+    three = TWO_VISITS + [{"company": "BuildCo", "start": "10:40", "end": "11:00"}]
+    result = student(world, schedule=three).reorder_schedule(["HealthAI", "DataCorp"])
+    assert times(result["new"]) == [("HealthAI", "10:00", "10:20"), ("DataCorp", "10:20", "10:40"), ("BuildCo", "10:40", "11:00")]
+
+
+# ------------------------------------------------ reschedule (new availability) ------------------------------------------------
+
+def test_reschedule_moves_a_visit_that_no_longer_fits_and_saves_nothing(world):
+    ana = student(world, schedule=TWO_VISITS)
+    new, affected = ana.reschedule([{"start": "14:00", "end": "15:00"}], TWO_VISITS)
+    assert times(new) == [("DataCorp", "14:00", "14:20"), ("HealthAI", "14:20", "14:40")]
+    assert len(affected) == 2
+    assert world["users"]["ana"]["schedule"] == TWO_VISITS
+
+
+def test_reschedule_removes_a_visit_when_there_is_no_free_time_left(world):
+    new, affected = student(world, schedule=TWO_VISITS).reschedule([{"start": "14:00", "end": "14:20"}], TWO_VISITS)
+    assert times(new) == [("DataCorp", "14:00", "14:20")]  # HealthAI has no room
+    assert len(affected) == 2
+
+
+def test_reschedule_leaves_visits_that_still_fit(world):
+    new, affected = student(world, schedule=TWO_VISITS).reschedule(HOUR, TWO_VISITS)
+    assert new == TWO_VISITS and affected == []
+
+
+# ------------------------------------------------ delete_my_data ------------------------------------------------
+
+def agent_for(world, answers=("Okay.",), **saved):
+    student(world, **saved)
+    world["patch"].setattr(agent.llm, "send", FakeModel(answers).send)
+    return agent.Agent("ana", "chat-1")
+
+
+def test_delete_my_data_asks_first_and_deletes_nothing(world):
+    ana = agent_for(world)
+    assert "needs_confirmation" in ana.delete_my_data()
+    assert world["cleared"] == []
+
+
+def test_the_model_cannot_confirm_the_deletion_in_the_same_message(world):
+    ana = agent_for(world)
+    ana.delete_my_data()
+    assert "needs_confirmation" in ana.delete_my_data(confirmed=True)
+    assert world["cleared"] == []
+
+
+def test_a_confirmation_without_a_question_deletes_nothing(world):
+    ana = agent_for(world)
+    assert "needs_confirmation" in ana.delete_my_data(confirmed=True)
+    assert world["cleared"] == []
+
+
+def test_after_the_yes_only_this_students_data_is_cleared_and_the_agent_forgets_it(world):
+    world["users"]["bob"] = {"profile": {"interests": ["sql"]}}
+    ana = agent_for(world, schedule=TWO_VISITS, feedback={"DataCorp": "Great talk"})
+    ana.delete_my_data()
+    ana.student_tools.new_message()  # the student answers yes
+    assert ana.delete_my_data(confirmed=True) == {"deleted": "profile, CV, schedule and feedback"}
+    assert world["cleared"] == ["ana"]
+    assert world["users"]["bob"] == {"profile": {"interests": ["sql"]}}  # nobody else is touched
+    assert ana.profile.interests == [] and ana.cv is None
+    assert ana.student_tools.pending == {} and ana.student_tools.asked == {}
+
+
+def test_saying_no_drops_the_deletion(world):
+    ana = agent_for(world)
+    ana.delete_my_data()
+    ana.student_tools.new_message()
+    ana.student_tools.reject("delete_data")
+    assert "needs_confirmation" in ana.delete_my_data(confirmed=True)
+    assert world["cleared"] == []
+
+
+def test_the_answer_lists_everything_that_would_be_deleted(world):
+    ana = agent_for(world, ["Are you sure?"], schedule=TWO_VISITS[:1], feedback={"DataCorp": "Great   talk"})
+    ana.student_tools.pending[("delete_data",)] = True
+    answer = ana.reply("Delete everything")
+    assert "Delete all of this" in answer
+    assert "interests: python" in answer
+    assert "Visit: DataCorp 10:00–10:20" in answer
+    assert "Feedback on DataCorp: Great talk" in answer  # extra spaces are cleaned
+    assert "past chats and uploaded files stay" in answer
+
+
+def test_the_list_says_so_when_nothing_is_saved(world):
+    ana = agent_for(world)
+    world["users"]["ana"] = {}
+    ana.student_tools.pending[("delete_data",)] = True
+    assert "nothing is saved yet" in ana.reply("Delete everything")

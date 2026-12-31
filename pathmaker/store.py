@@ -25,9 +25,11 @@ def save_user(user_id, data):
 def load_user(user_id):
     return get_db().users.find_one({"_id": user_id})
 
+### 3. Clear 
+def clear_user(user_id):
+    get_db().users.update_one({"_id": user_id}, {"$unset": {"profile": "", "cv": "", "schedule": "", "feedback": ""}})
 
-
-### 3. Mark as active
+### 4. Mark as active
 def mark_active(user_id):
     # runs when the user opens the app and starts their 30 days again
     # chats and files too, otherwise mongo would delete the old ones of someone who still uses the app

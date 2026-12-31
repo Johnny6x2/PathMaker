@@ -1,5 +1,6 @@
 from pathmaker import documents, llm, prompts, schemas, store, tools
 import re
+from difflib import get_close_matches
 
 class Agent:
     def __init__(self, user_id, conversation_id):
@@ -14,7 +15,7 @@ class Agent:
         self.student_tools = tools.StudentTools(user_id)
         self.new_availability = None  # waiting for a yes
         self.tools = [tools.match_companies, tools.get_company_info, tools.list_companies, tools.search_web, 
-                      self.search_files, self.save_cv, self.correct_cv, self.confirm_availability, *self.student_tools.all()]           
+                      self.search_files, self.save_cv, self.correct_cv, self.confirm_availability, self.delete_my_data,*self.student_tools.all()]           
     
     ### 1. Student Profile
 
@@ -26,6 +27,17 @@ class Agent:
         if new.availability != old:
             self.new_availability = new.availability
             new.availability = old  # keep the old one until the yes
+
+        real = {c["name"].lower().replace(" ", ""): c["name"] for c in store.load_companies()}
+        def company(item):  # the real company name, or None if it is not a company at the fair
+            found = get_close_matches(item.lower().replace(" ", ""), real, n=1, cutoff=0.9)
+            return real[found[0]] if found else None
+        new.companies_of_interest = list(dict.fromkeys(filter(None, map(company, new.companies_of_interest))))
+        interests = {}
+        for item in new.interests:
+            if not company(item):
+                interests.setdefault(item.strip().lower(), item.strip())
+        new.interests = list(interests.values())
         self.profile = new
         store.save_user(self.user_id, {"profile": self.profile.model_dump()})
 
@@ -36,8 +48,12 @@ class Agent:
             return {"note": "There is no availability change waiting."}
         self.profile.availability = [schemas.TimeWindow(**w) for w in windows]
         store.save_user(self.user_id, {"profile": self.profile.model_dump()})
+        new, affected = self.student_tools.reschedule(windows, self.student_tools._user().get("schedule", []))
+        if affected:
+            store.save_user(self.user_id, {"schedule": new})
+            self.student_tools.asked.pop(("schedule",), None)  # an older proposal is now out of date
         self.student_tools.done.append(True)
-        return {"saved_availability": windows, "schedule": self.student_tools.adjust_schedule()}
+        return {"saved_availability": windows, "saved_schedule": new}
 
     def _hours(self, windows):
         return ", ".join(f"{w.start}–{w.end}" for w in windows) or "none"
@@ -106,6 +122,39 @@ class Agent:
         return {"needs_confirmation": "Not saved yet. The corrected details and the yes or no question are added after your answer. "
                                       "Answer only: Here is the corrected version. Don't say you added or updated anything, don't list the details and don't ask if they are right."}
 
+    def _delete_details(self):
+        """Everything delete_my_data would remove, read from the database."""
+        user = store.load_user(self.user_id) or {}
+        lines = []
+        for prefix, part in (("", user.get("profile", {})), ("CV ", user.get("cv", {}))):
+            for name, value in part.items():
+                if not value:
+                    continue
+                if name == "availability":
+                    value = [f"{w['start']}–{w['end']}" for w in value]
+                if isinstance(value, list):
+                    value = ", ".join(value)
+                lines.append(f"{prefix}{name.replace('_', ' ')}: {value}")
+        for visit in user.get("schedule", []):
+            lines.append(f"Visit: {visit['company']} {visit['start']}–{visit['end']}")
+        for company, text in user.get("feedback", {}).items():
+            lines.append(f"Feedback on {company}: {' '.join(text.split())}")
+        return lines
+
+    @tools._safe
+    def delete_my_data(self, confirmed: bool = False) -> dict:
+        """Delete the student's profile, CV, schedule and feedback. Set confirmed to True only after the student said yes."""
+        if not self.student_tools._approved(("delete_data",), True, confirmed):
+            return {"needs_confirmation": "Not deleted yet. The app lists what will be deleted after your answer. "
+                                          "Don't list it yourself."}
+        store.clear_user(self.user_id)
+        self.profile, self.cv, self.new_cv = schemas.StudentProfile(), None, None
+        self.new_availability, self.show_cv = None, False
+        self.student_tools.asked.clear()
+        self.student_tools.pending.clear()
+        self.student_tools.done.append(True)
+        return {"deleted": "profile, CV, schedule and feedback"}
+
     def save_file(self, file):  # saves the file and returns a summary of it
         store.save_file(self.user_id, self.conversation_id, file)
         return llm.ask("Summarize this file in 3 sentences.", file=file)
@@ -130,14 +179,16 @@ class Agent:
         # availability change found by update_profile: it waits for a yes like everything else
         question = ""
         if self.new_availability is not None:
-            self.student_tools.pending[("availability",)] = [w.model_dump() for w in self.new_availability]
+            windows = [w.model_dump() for w in self.new_availability]
+            self.student_tools.pending[("availability",)] = windows
+            new, affected = self.student_tools.reschedule(windows, self.student_tools._user().get("schedule", []))
             question = (f"Availability: **{self._hours(self.profile.availability)} → "
-                        f"{self._hours(self.new_availability)}**. Should I save this change? (yes/no)")
-            saved = self.student_tools._user().get("schedule", [])
-            out = [f"{v['company']} ({v['start']}–{v['end']})" for v in saved
-                   if not any(tools._time(w.start) <= tools._time(v["start"]) and tools._time(v["end"]) <= tools._time(w.end)
-                              for w in self.new_availability)]
-            question += f"\n\nThis affects: {', '.join(out)}." if out else "\n\nThis doesn't affect any visit."
+                        f"{self._hours(self.new_availability)}**.")
+            for old in affected:
+                moved = next((v for v in new if v["company"] == old["company"]), None)
+                target = f"{moved['start']}–{moved['end']}" if moved else "no free time, so it would be removed"
+                question += f"\n\n{old['company']}: {old['start']}–{old['end']} → {target}"
+            question += f"\n\nShould I save {'these changes' if affected else 'this change'}? (yes/no)"
             self.new_availability = None
 
         system = (f"{prompts.SYSTEM_PROMPT}\nStudent profile: {self.profile.model_dump_json()}\n"
@@ -170,11 +221,13 @@ class Agent:
 
         chat = llm.start_chat(system=system, tools=self.tools, messages=self.messages)
 
-        def honest(reply_text):  # while the question is open, drop sentences saying it's already saved
+        def honest(reply_text):  # the app asks about availability, so the model's sentences about it are dropped
+            reply_text = re.split(r"\**(?:Here is what I can save|Also waiting for your yes|This is what I read from your CV|Availability: \*\*)",
+                                  reply_text, flags=re.I)[0].strip()
             if not question:
                 return reply_text
-            return re.sub(r"[^.!?\n]*\bavailability\b[^.!?\n]*\b(?:saved|updated)\b[^.!?\n]*[.!?]",
-                          "", reply_text, flags=re.I).strip()
+            return re.sub(r"[^.!?\n]*\bavailability\b[^.!?\n]*[.!?](?:\s*\(yes/no\))?",
+                        "", reply_text, flags=re.I).strip()
 
         response = llm.send(chat, llm.files_and_text(user_message, files))
         # only catches claims about the schedule, feedback or CV: "I've created five questions" is a normal answer
@@ -191,12 +244,13 @@ class Agent:
                  r"|\bavailability\b[^.?!\n]*? (?:has been|is now)(?: successfully)? (?:saved|updated)\b")
         text = honest(response.text or "")  # gemini sometimes answers with no text at all
         if re.search(claim, text, re.I) and not self.student_tools.done:
-            response = llm.send(chat, "SYSTEM CHECK: nothing was saved or deleted. Call the right tool now, "
-                                      "or ask the student to confirm. Do not claim it is done.")
+            response = llm.send(chat, "SYSTEM CHECK, not written by the student: your answer says something was saved or deleted, "
+                                      "but nothing was. If you haven't called the tool for their request, call it now. Then write "
+                                      "your answer to the student again, without mentioning or replying to this check.")
             text = honest(response.text or "")
         if re.search(claim, text, re.I) and not self.student_tools.done:
             text = "Nothing has been saved yet. Could you tell me again what you want to change?"
-        if not text and not question:
+        if not text and not question and not self.student_tools.pending:
             text = ("Your change was saved, but I couldn't write an answer." if self.student_tools.done
                     else "Sorry, I couldn't write an answer. Please try again.")
         if question:
@@ -221,6 +275,9 @@ class Agent:
             elif key[0] == "availability" and not question:  # the question already shows it
                 hours = ", ".join(f"{w['start']}–{w['end']}" for w in value)
                 waiting.append(f"Availability: {hours or 'none'}")
+            elif key[0] == "delete_data":
+                lines = self._delete_details() or ["nothing is saved yet"]
+                waiting.append("Delete all of this (past chats and uploaded files stay):\n  - " + "\n  - ".join(lines))
             elif key[0] == "delete_feedback":
                 waiting.append(f"Delete the feedback for {key[1]}")
             elif key[0] == "cv" and self.new_cv and not self.show_cv and key == self._cv_key():

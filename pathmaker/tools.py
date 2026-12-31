@@ -143,7 +143,7 @@ class StudentTools:
     def all(self):
         return [self.get_schedule, self.build_schedule, self.add_to_schedule, self.remove_from_schedule,
             self.confirm_schedule, self.generate_questions, self.suggest_next_step, self.save_feedback,
-            self.get_feedback, self.delete_feedback, self.adjust_schedule, self.reject]
+            self.get_feedback, self.delete_feedback, self.adjust_schedule, self.reject, self.reorder_schedule]
     
     def _user(self):
         return store.load_user(self.user_id) or {}
@@ -154,7 +154,7 @@ class StudentTools:
 
     def reject(self, kind: str, company: str = "") -> dict:
         """Drop a waiting change the student said no to.
-        kind: feedback, delete_feedback, schedule, availability or cv. Empty company means all of that kind."""
+        kind: feedback, delete_feedback, schedule, availability, cv or delete_data. Empty company means all of that kind."""
         for key in list(self.asked):
             if key[0] == kind and (not company or company.lower() in str(key).lower()):
                 del self.asked[key]
@@ -168,9 +168,11 @@ class StudentTools:
 
     # --- Tool 3: Schedule ---
 
-    def _plan(self, names):
-        """Puts the companies, in order, inside the student's free time. Returns (schedule, did_not_fit)."""
-        windows = self._user().get("profile", {}).get("availability", [])
+    def _plan(self, names, windows=None):
+        """Puts the companies, in order, inside the student's free time. Returns (schedule, did_not_fit).
+        windows = the free times to use; if not given, the saved availability."""
+        if windows is None:
+            windows = self._user().get("profile", {}).get("availability", [])
         schedule, waiting = [], list(names)
         visit = timedelta(minutes=config.VISIT_MINUTES)
         for window in sorted(windows, key=lambda w: _time(w["start"])):
@@ -264,6 +266,20 @@ class StudentTools:
         return self._save_schedule(sorted(new, key=lambda v: v["start"]))
 
     @_safe
+    def reorder_schedule(self, companies: list[str]) -> dict:
+        """Change the order of visits already saved or proposed, for requests like "X after Y", "X before Y" or "swap them".
+        companies: the visits to reorder, in the order the student wants. They share the times they already have."""
+        draft = sorted(self._draft(), key=lambda v: v["start"])
+        known = {v["company"].lower(): v["company"] for v in draft}
+        missing = [c for c in companies if c.lower() not in known]
+        if missing:
+            return {"error": f"Not in the schedule yet: {', '.join(missing)}. Use add_to_schedule first."}
+        names = list(dict.fromkeys(known[c.lower()] for c in companies))
+        order = iter(names)
+        new = [{**v, "company": next(order)} if v["company"] in names else v for v in draft]
+        return self._save_schedule(new)
+
+    @_safe
     def remove_from_schedule(self, company: str) -> dict:
         """Remove one company from the schedule."""
         old = self._draft()
@@ -305,7 +321,21 @@ class StudentTools:
         new.sort(key=lambda v: v["start"])
         return {**self._save_schedule(new), "affected": affected, "removed": removed}
 
+    def reschedule(self, windows, old):
+        """The schedule with these free times. Returns (new, affected). Saves nothing."""
+        def fits(v):
+            return any(_time(w["start"]) <= _time(v["start"]) and _time(v["end"]) <= _time(w["end"])
+                    for w in windows)
 
+        new = [v for v in old if fits(v)]
+        affected = [v for v in old if v not in new]
+        slots, _ = self._plan(["?"] * 100, windows)
+        for visit in affected:
+            slot = next((s for s in slots if not any(
+                s["start"] < v["end"] and s["end"] > v["start"] for v in new)), None)
+            if slot:
+                new.append({**slot, "company": visit["company"]})
+        return sorted(new, key=lambda v: v["start"]), affected
 
     # --- Tool 4: Questions ---
 

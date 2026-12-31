@@ -18,7 +18,7 @@ class StudentProfile(BaseModel):
     interests: list[str] = Field(default=[], description="Topics, skills or technologies the student likes.")
     availability: list[TimeWindow] = Field(default=[], description="Time windows when the student is free at the fair. Leave empty if not stated.")
     intents: list[str] = Field(default=[],description="What the student wants from the fair, such as internship, job or networking. Leave empty if not stated.")
-
+    companies_of_interest: list[str] = Field(default=[], description="Career fair companies the student wants to see or likes.")
 
 
 ### 3. Schema for the student cv, separate from the profile

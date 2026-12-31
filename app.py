@@ -114,7 +114,7 @@ if message := st.chat_input("Tell me what you are looking for at the fair", subm
                         chat["agent"].update_profile(message)
                     except Exception as error:
                         #The profile only helps the next answers, so if it fails this answer must still arrive
-                        log.warning("The profile could not be updated this time: %s", error)
+                        log.warning("The profile could not be updated this time: %s", type(error).__name__)
                     reply = chat["agent"].reply(message, files)
                     tracing.end_turn(turn, reply)
             except Exception:

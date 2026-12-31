@@ -65,7 +65,7 @@ def _safe(tool):
         try:
             return tool(*args, **kwargs)
         except Exception as error:
-            print(f"{tool.__name__} failed:", error)
+            print(f"{tool.__name__} failed:", type(error).__name__)  # never the message: it can repeat what a student wrote
             return {"error": "This is not available right now."}
     return wrapper
 
@@ -611,7 +611,7 @@ def search_web(query: str) -> dict:
     try:
         return {"answer": llm.search(query)}
     except Exception as error:
-        print("search failed:", error)
+        print("search failed:", type(error).__name__)  # never the message
         return {"error": "Web search is not available right now."}
 
 

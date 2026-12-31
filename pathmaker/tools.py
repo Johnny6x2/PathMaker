@@ -143,7 +143,9 @@ class StudentTools:
     def all(self):
         return [self.get_schedule, self.build_schedule, self.add_to_schedule, self.remove_from_schedule,
             self.confirm_schedule, self.generate_questions, self.suggest_next_step, self.save_feedback,
-            self.get_feedback, self.delete_feedback, self.adjust_schedule, self.reject, self.reorder_schedule]
+            self.get_feedback, self.delete_feedback, self.adjust_schedule, self.reject, self.reorder_schedule, self.swap_visits,
+            self.suggest_steps, self.get_next_steps, self.add_next_steps, self.update_next_step, self.delete_next_steps, self.confirm_next_steps, self.reorder_next_steps,
+            self.get_questions, self.add_questions, self.update_question, self.delete_questions, self.confirm_questions]
     
     def _user(self):
         return store.load_user(self.user_id) or {}
@@ -154,7 +156,7 @@ class StudentTools:
 
     def reject(self, kind: str, company: str = "") -> dict:
         """Drop a waiting change the student said no to.
-        kind: feedback, delete_feedback, schedule, availability, cv or delete_data. Empty company means all of that kind."""
+        kind: feedback, delete_feedback, schedule, steps, questions, availability, cv or delete_data. Empty company means all of that kind."""
         for key in list(self.asked):
             if key[0] == kind and (not company or company.lower() in str(key).lower()):
                 del self.asked[key]
@@ -267,7 +269,7 @@ class StudentTools:
 
     @_safe
     def reorder_schedule(self, companies: list[str]) -> dict:
-        """Change the order of visits already saved or proposed, for requests like "X after Y", "X before Y" or "swap them".
+        """Change the order of visits already saved or proposed, for requests like "X after Y" or "X before Y". To swap two visits, use swap_visits.
         companies: the visits to reorder, in the order the student wants. They share the times they already have."""
         draft = sorted(self._draft(), key=lambda v: v["start"])
         known = {v["company"].lower(): v["company"] for v in draft}
@@ -277,6 +279,19 @@ class StudentTools:
         names = list(dict.fromkeys(known[c.lower()] for c in companies))
         order = iter(names)
         new = [{**v, "company": next(order)} if v["company"] in names else v for v in draft]
+        return self._save_schedule(new)
+
+    @_safe
+    def swap_visits(self, first: str, second: str) -> dict:
+        """Swap the times of two visits, for requests like "swap X and Y" or "change X with Y".
+        Call once for each pair."""
+        draft = sorted(self._draft(), key=lambda v: v["start"])
+        known = {v["company"].lower(): v["company"] for v in draft}
+        a, b = known.get(first.lower()), known.get(second.lower())
+        if not a or not b:
+            return {"error": "Both companies must already be in the schedule."}
+        swapped = {a: b, b: a}
+        new = [{**v, "company": swapped.get(v["company"], v["company"])} for v in draft]
         return self._save_schedule(new)
 
     @_safe
@@ -348,22 +363,184 @@ class StudentTools:
         result = llm.ask(self._context(found), system=prompts.QUESTIONS_PROMPT, schema=schemas.Questions)
         return result.model_dump()
 
+        # --- Questions and answers ---
+
+    def _questions(self, company):
+        """The saved questions of one company plus the changes still waiting."""
+        key = ("questions", company)
+        saved = self._user().get("questions", {}).get(company, [])
+        return self.pending.get(key, self.asked.get(key, saved))
+
+    def _propose_questions(self, company, new):
+        new = [{**q, "id": number} for number, q in enumerate(new, 1)]
+        self.pending[("questions", company)] = new
+        return {"needs_confirmation": "Save these questions?", "company": company, "new": new}
+
+    @_safe
+    def get_questions(self, company: str = "") -> dict:
+        """Show saved questions and answers. Empty company means all companies."""
+        saved = self._user().get("questions", {})
+        if not company:
+            return {"questions": saved}
+        found = _find_company(company)
+        if found is None:
+            return {"error": f"Company '{company}' not found."}
+        return {"questions": {found["name"]: saved.get(found["name"], [])}}
+
+    @_safe
+    def add_questions(self, company: str, texts: list[str], position: int = 0, more: bool = False) -> dict:
+        """Propose adding questions for one company. position: number the first new one gets, 0 adds at the end.
+        more: True only if the student's latest message asks for more questions or gives their own."""
+        found = _find_company(company)
+        if found is None:
+            return {"error": f"Company '{company}' not found."}
+        questions = self._questions(found["name"])
+        if questions and not more:
+            return {"note": "This company already has questions, so nothing was added.", "questions": questions}
+        if len(questions) + len(texts) > 20:
+            return {"error": f"The limit is 20 questions per company and there are {len(questions)}. Nothing was added."}
+        added = [{"id": 0, "question": t, "answer": None, "asked": False} for t in texts]
+        index = position - 1 if position > 0 else len(questions)
+        return self._propose_questions(found["name"], questions[:index] + added + questions[index:])
+
+    @_safe
+    def update_question(self, company: str, question_id: int, text: str = "", answer: str = "", status: str = "") -> dict:
+        """Propose a change to one question. text: new wording. answer: what the company said.
+        status: "asked" or "not asked"."""
+        found = _find_company(company)
+        if found is None:
+            return {"error": f"Company '{company}' not found."}
+        questions = [dict(q) for q in self._questions(found["name"])]
+        question = next((q for q in questions if q["id"] == question_id), None)
+        if question is None:
+            return {"error": "There is no question with that number."}
+        if text:
+            question["question"] = text
+        if answer:
+            question["answer"] = answer
+            question["asked"] = True
+        if status:
+            question["asked"] = status == "asked"
+        return self._propose_questions(found["name"], questions)
+
+    @_safe
+    def delete_questions(self, company: str, question_ids: list[int]) -> dict:
+        """Propose deleting questions of one company by number."""
+        found = _find_company(company)
+        if found is None:
+            return {"error": f"Company '{company}' not found."}
+        questions = self._questions(found["name"])
+        new = [q for q in questions if q["id"] not in question_ids]
+        if len(new) == len(questions):
+            return {"error": "None of those numbers are in the list."}
+        return self._propose_questions(found["name"], new)
+
+    @_safe
+    def confirm_questions(self, company: str = "") -> dict:
+        """Save the question changes proposed in your previous reply. Call only after a yes.
+        Empty company saves all of them."""
+        keys = [k for k in self.asked if k[0] == "questions" and company.lower() in k[1].lower()]
+        if not keys:
+            return {"note": "There is no question change waiting."}
+        saved = self._user().get("questions", {})
+        for key in keys:
+            saved[key[1]] = self.asked.pop(key)
+            self.pending.pop(key, None)
+        store.save_user(self.user_id, {"questions": saved})
+        self.done.append(True)
+        return {"saved": [k[1] for k in keys]}
 
 
-    # --- Tool 5: Next step ---
+
+    # --- Tools 5: Next step ---
 
     @_safe
     def suggest_next_step(self, company: str, feedback: str) -> dict:
-        """Suggest what to do after talking with a company: email, LinkedIn, Open Day or apply."""
+        """Suggest what to do after talking with a company: one to three steps."""
         found = _find_company(company)
         if found is None:
             return {"error": f"Company '{company}' not found."}
         message = f"{self._context(found)}\nFeedback: {feedback}"
-        result = llm.ask(message, system=prompts.NEXT_STEP_PROMPT, schema=schemas.NextStep)
+        result = llm.ask(message, system=prompts.NEXT_STEP_PROMPT, schema=schemas.NextSteps)
         return result.model_dump()
 
+    def _steps(self):
+        """The saved list plus the changes still waiting, so they stack."""
+        key = ("steps",)
+        return self.pending.get(key, self.asked.get(key, self._user().get("next_steps", [])))
+
+    @_safe
+    def suggest_steps(self, texts: list[str]) -> dict:
+        """Propose what the student can do now. texts: 3 to 5 short actions, in order. Replaces your earlier suggestions."""
+        steps = self._steps()
+        # the student's own steps and done ones stay, old suggestions that are not done are replaced
+        kept = [s for s in steps if s["done"] or not s.get("auto")]
+        seen = {s["text"].lower() for s in kept}
+        added = [{"id": 0, "text": t, "done": False, "auto": True} for t in texts if t.lower() not in seen]
+        return self._propose_steps((kept + added)[:20])
+
+    @_safe
+    def get_next_steps(self) -> dict:
+        """Show the student's saved next steps, with their ids and whether each is done."""
+        return {"next_steps": self._user().get("next_steps", [])}
 
 
+    @_safe
+    def update_next_step(self, step_id: int, text: str = "", status: str = "") -> dict:
+        """Propose a change to one next step. text: the new wording. status: "done" or "not done"."""
+        steps = [dict(s) for s in self._steps()]
+        step = next((s for s in steps if s["id"] == step_id), None)
+        if step is None:
+            return {"error": "There is no next step with that id."}
+        if text:
+            step["text"] = text
+        if status:
+            step["done"] = status == "done"
+        return self._propose_steps(steps)
+
+    @_safe
+    def delete_next_steps(self, step_ids: list[int]) -> dict:
+        """Propose deleting next steps by id."""
+        steps = self._steps()
+        new = [s for s in steps if s["id"] not in step_ids]
+        if len(new) == len(steps):
+            return {"error": "None of those ids are in the list."}
+        return self._propose_steps(new)
+
+    @_safe
+    def confirm_next_steps(self) -> dict:
+        """Save the next steps list proposed in your previous reply. Call only after the student said yes."""
+        new = self.asked.pop(("steps",), None)
+        if new is None:
+            return {"note": "There is no next steps change waiting."}
+        store.save_user(self.user_id, {"next_steps": new})
+        self.pending.pop(("steps",), None)
+        self.done.append(True)
+        return {"saved_next_steps": new}
+
+    def _propose_steps(self, new):
+        new = [{**s, "id": number} for number, s in enumerate(new, 1)]
+        self.pending[("steps",)] = new
+        return {"needs_confirmation": "Save this list of next steps?", "new": new}
+
+    @_safe
+    def add_next_steps(self, texts: list[str], position: int = 0) -> dict:
+        """Propose adding items to the next steps list. texts: one short action each.
+        position: the number the first new item should get, for "before step 2" pass 2. 0 adds at the end."""
+        steps = self._steps()
+        if len(steps) + len(texts) > 20:
+            return {"error": f"The limit is 20 next steps and there are {len(steps)}. Nothing was added."}
+        added = [{"id": 0, "text": t, "done": False} for t in texts]
+        index = position - 1 if position > 0 else len(steps)
+        return self._propose_steps(steps[:index] + added + steps[index:])
+
+    @_safe
+    def reorder_next_steps(self, step_ids: list[int]) -> dict:
+        """Propose a new order for the next steps. step_ids: every current id, in the new order."""
+        steps = {s["id"]: s for s in self._steps()}
+        if sorted(step_ids) != sorted(steps):
+            return {"error": "Pass every current id exactly once."}
+        return self._propose_steps([steps[i] for i in step_ids])
     # --- Tool 6: Save feedback ---
 
     @_safe

@@ -2,6 +2,26 @@ from pathmaker import documents, llm, prompts, schemas, store, tools
 import re
 from difflib import get_close_matches
 
+
+def clean_time(time):
+    """Turns "9", "9h", "9h30" or "9:00" into HH:MM."""
+    hours, _, minutes = time.strip().lower().replace("h", ":").partition(":")
+    return f"{int(hours):02d}:{int(minutes or 0):02d}"
+
+
+def merge_windows(windows):
+    for w in windows:
+        w.start, w.end = clean_time(w.start), clean_time(w.end)
+    merged = []
+    for w in sorted(windows, key=lambda w: w.start):
+        if merged and w.start <= merged[-1].end:  # overlaps or touches the previous one
+            merged[-1].end = max(merged[-1].end, w.end)
+        else:
+            merged.append(w)
+    return merged
+
+
+
 class Agent:
     def __init__(self, user_id, conversation_id):
         self.user_id = user_id
@@ -23,6 +43,10 @@ class Agent:
         old = self.profile.availability
         message = f"Current profile: {self.profile.model_dump_json()}\nStudent message: {user_message}"
         new = llm.ask(message, system=prompts.PROFILE_EXTRACTION_PROMPT, schema=schemas.StudentProfile) or self.profile
+        try:
+            new.availability = merge_windows(new.availability)
+        except ValueError:  # a time that can't be read, such as "morning"
+            new.availability = old
         self.new_availability = None
         if new.availability != old:
             self.new_availability = new.availability
@@ -58,7 +82,7 @@ class Agent:
     def _hours(self, windows):
         return ", ".join(f"{w.start}–{w.end}" for w in windows) or "none"
 
-
+    
 
     ### 2. Files
 
@@ -139,11 +163,16 @@ class Agent:
             lines.append(f"Visit: {visit['company']} {visit['start']}–{visit['end']}")
         for company, text in user.get("feedback", {}).items():
             lines.append(f"Feedback on {company}: {' '.join(text.split())}")
+        for step in user.get("next_steps", []):
+            lines.append(f"Next step: {step['text']}")
+        for company, questions in user.get("questions", {}).items():
+            for q in questions:
+                lines.append(f"Question for {company}: {q['question']} (answer: {q['answer'] or 'none'})")
         return lines
 
     @tools._safe
     def delete_my_data(self, confirmed: bool = False) -> dict:
-        """Delete the student's profile, CV, schedule and feedback. Set confirmed to True only after the student said yes."""
+        """Delete ALL the student's saved details: profile, CV, schedule, feedback, next steps and questions. Only if they clearly ask to delete all their information, never for "delete that". Set confirmed to True only after they said yes."""
         if not self.student_tools._approved(("delete_data",), True, confirmed):
             return {"needs_confirmation": "Not deleted yet. The app lists what will be deleted after your answer. "
                                           "Don't list it yourself."}
@@ -153,7 +182,7 @@ class Agent:
         self.student_tools.asked.clear()
         self.student_tools.pending.clear()
         self.student_tools.done.append(True)
-        return {"deleted": "profile, CV, schedule and feedback"}
+        return {"deleted": "profile, CV, schedule, feedback, next steps and questions", "kept": "past chats and uploaded files"}
 
     def save_file(self, file):  # saves the file and returns a summary of it
         store.save_file(self.user_id, self.conversation_id, file)
@@ -211,6 +240,15 @@ class Agent:
             system += (f"\nYou proposed this schedule: {self.student_tools.asked[('schedule',)]}. "
                        "If they say yes, call confirm_schedule before any other schedule change.")
 
+        if ("steps",) in self.student_tools.asked:
+            system += (f"\nYou proposed this next steps list: {self.student_tools.asked[('steps',)]}. "
+                       "If they say yes, call confirm_next_steps.")
+            
+        waiting_questions = {k[1]: v for k, v in self.student_tools.asked.items() if k[0] == "questions"}
+        if waiting_questions:
+            system += (f"\nYou proposed these questions: {waiting_questions}. "
+                       "If they say yes, call confirm_questions.")
+            
         proposal = self.student_tools.adjust_schedule()
         if "needs_confirmation" in proposal:
             system += (f"\nSome saved visits are outside the student's availability. Nothing has changed yet."
@@ -233,15 +271,20 @@ class Agent:
         # only catches claims about the schedule, feedback or CV: "I've created five questions" is a normal answer
         claim = (r"\bI(?: have|'ve|’ve)?(?: successfully)? (?:"
                  # "I've saved your feedback", "I've updated your schedule"
-                 r"(?:saved|updated|replaced|deleted|removed|created|built) (?:(?:your|the|this|that|a|new|visit) )*(?:[\w&-]+ )?(?:schedule|feedback|CV)\b"
+                 r"(?:saved|updated|replaced|deleted|removed|cleared|created|built) (?:(?:your|the|this|that|a|new|visit) )*(?:[\w&-]+ )?(?:schedule|feedback|CV)\b"
                  # "I've added DataCorp to your schedule", "I've saved this as feedback"
                  r"|(?:saved|added|removed|moved|deleted)\b[^.?!\n]* (?:to|from|in|as) (?:your |the )?(?:schedule|feedback)\b)"
                  # "Your feedback has been saved"
-                 r"|\b(?:feedback|schedule|CV)(?: for [\w ]+?)? has been(?: successfully)? (?:saved|updated|replaced|deleted|created)\b"
+                 r"|\b(?:feedback|schedule|CV)(?: for [\w ]+?)? has been(?: successfully)? (?:saved|updated|replaced|deleted|cleared|created)\b"
                  # "DataCorp has been added to your schedule"
                  r"|\bhas been(?: successfully)? (?:added to|removed from|moved in) your schedule\b"
                  # "Your availability has been updated"
-                 r"|\bavailability\b[^.?!\n]*? (?:has been|is now)(?: successfully)? (?:saved|updated)\b")
+                 r"|\bavailability\b[^.?!\n]*? (?:has been|is now)(?: successfully)? (?:saved|updated)\b"
+                
+                 r"|\bnext steps?\b[^.?!\n]* (?:has|have) been (?:added|saved|updated|deleted|marked)\b"
+                 
+                r"|\b(?:questions?|answers?)\b[^.?!\n]* (?:has|have) been (?:added|saved|updated|deleted|marked)\b")
+        
         text = honest(response.text or "")  # gemini sometimes answers with no text at all
         if re.search(claim, text, re.I) and not self.student_tools.done:
             response = llm.send(chat, "SYSTEM CHECK, not written by the student: your answer says something was saved or deleted, "
@@ -282,6 +325,14 @@ class Agent:
                 waiting.append(f"Delete the feedback for {key[1]}")
             elif key[0] == "cv" and self.new_cv and not self.show_cv and key == self._cv_key():
                 waiting.append("Save the CV details shown before")
+            elif key[0] == "steps":
+                items = "".join(f"\n  - {s['id']}. {s['text']} ({'done' if s['done'] else 'to do'})" for s in value)
+                waiting.append(f"Next steps:{items or ' empty list'}")
+            elif key[0] == "questions":
+                items = "".join(f"\n  - {q['id']}. {q['question']}"
+                                + (f" Answer: {q['answer']}" if q["answer"] else "")
+                                + (" (asked)" if q["asked"] else "") for q in value)
+                waiting.append(f"Questions for {key[1]}:{items or ' none'}")
         if waiting:
             text += "\n\nAlso waiting for your yes:\n- " + "\n- ".join(waiting)
 

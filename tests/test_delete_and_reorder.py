@@ -127,6 +127,16 @@ def agent_for(world, answers=("Okay.",), **saved):
     return agent.Agent("ana", "chat-1")
 
 
+def ask_to_delete(world, ana):
+    """Ana writes "Delete everything" and the model calls the tool while it answers, like in the real app."""
+    def send(chat, content):
+        ana.delete_my_data()
+        return type("Response", (), {"text": "Are you sure?"})()
+
+    world["patch"].setattr(agent.llm, "send", send)
+    return ana.reply("Delete everything")
+
+
 def test_delete_my_data_asks_first_and_deletes_nothing(world):
     ana = agent_for(world)
     assert "needs_confirmation" in ana.delete_my_data()
@@ -168,10 +178,85 @@ def test_saying_no_drops_the_deletion(world):
     assert world["cleared"] == []
 
 
-def test_the_answer_lists_everything_that_would_be_deleted(world):
-    ana = agent_for(world, ["Are you sure?"], schedule=TWO_VISITS[:1], feedback={"DataCorp": "Great   talk"})
-    ana.student_tools.pending[("delete_data",)] = True
+def test_an_unanswered_deletion_is_dropped_so_a_later_yes_deletes_nothing(world):
+    ana = agent_for(world)
+    assert "Delete all of this" in ask_to_delete(world, ana)
+    world["patch"].setattr(agent.llm, "send", FakeModel(["HealthAI is at the fair."]).send)
+    assert "Delete all of this" not in ana.reply("Tell me about HealthAI")  # not answered: no longer waiting
+    ana.student_tools.new_message()  # a yes to something else
+    assert "needs_confirmation" in ana.delete_my_data(confirmed=True)
+    assert world["cleared"] == []
+
+
+def test_a_yes_right_after_the_question_still_deletes(world):
+    ana = agent_for(world)
+    ask_to_delete(world, ana)
+
+    def says_yes(chat, content):
+        ana.delete_my_data(confirmed=True)
+        return type("Response", (), {"text": "Done."})()
+
+    world["patch"].setattr(agent.llm, "send", says_yes)
+    ana.reply("yes")
+    assert world["cleared"] == ["ana"]
+
+
+@pytest.mark.parametrize("lie", ["I've deleted all your data.", "I have successfully deleted everything.", "I’ve erased all of your saved information.",
+                                 "Your profile has been deleted.", "All your data is now deleted."])
+def test_the_app_never_says_the_data_was_deleted_when_it_was_not(world, lie):
+    ana = agent_for(world, [lie, lie])  # the model repeats it after the check
     answer = ana.reply("Delete everything")
+    assert answer.startswith("Nothing has been deleted yet.") and "delete everything" in answer
+    assert world["users"]["ana"]["profile"]["interests"] == ["python"]
+
+
+def test_after_a_false_deletion_the_model_gets_a_second_chance(world):
+    ana = agent_for(world, ["I've deleted all your data.", "I can delete it if you want."])
+    assert ana.reply("Delete everything") == "I can delete it if you want."
+
+
+def test_a_false_deletion_while_the_question_is_open_still_shows_the_question(world):
+    ana = agent_for(world)
+
+    def send(chat, content):
+        ana.delete_my_data()
+        return type("Response", (), {"text": "I've deleted all your data."})()
+
+    world["patch"].setattr(agent.llm, "send", send)
+    answer = ana.reply("Delete everything")
+    assert answer.startswith("Nothing has been deleted yet.\n\nAlso waiting for your yes")
+
+
+def test_a_true_deletion_can_be_said_now_and_in_later_messages(world):
+    ana = agent_for(world)
+    ask_to_delete(world, ana)
+
+    def says_yes(chat, content):
+        ana.delete_my_data(confirmed=True)
+        return type("Response", (), {"text": "I've deleted all your data."})()
+
+    world["patch"].setattr(agent.llm, "send", says_yes)
+    assert ana.reply("yes") == "I've deleted all your data."
+    world["patch"].setattr(agent.llm, "send", FakeModel(["Yes, your data has been deleted."]).send)
+    assert ana.reply("Is it gone?") == "Yes, your data has been deleted."
+
+
+@pytest.mark.parametrize("fine", ["I haven't deleted your data.", "Your data will be deleted if you say yes.", "Nothing has been deleted.",
+                                  "I've removed Python from your profile.", "I've updated your profile.", "Do you want me to delete all your data?"])
+def test_normal_sentences_about_the_data_are_left_alone(world, fine):
+    assert agent_for(world, [fine]).reply("Hello") == fine
+
+
+def test_other_unanswered_changes_keep_waiting(world):
+    ana = agent_for(world, ["HealthAI is at the fair."])
+    ana.student_tools.pending[("schedule",)] = TWO_VISITS
+    assert "Schedule: DataCorp" in ana.reply("Tell me about HealthAI")
+    assert ana.student_tools.pending[("schedule",)] == TWO_VISITS
+
+
+def test_the_answer_lists_everything_that_would_be_deleted(world):
+    ana = agent_for(world, schedule=TWO_VISITS[:1], feedback={"DataCorp": "Great   talk"})
+    answer = ask_to_delete(world, ana)
     assert "Delete all of this" in answer
     assert "interests: python" in answer
     assert "Visit: DataCorp 10:00–10:20" in answer
@@ -182,5 +267,4 @@ def test_the_answer_lists_everything_that_would_be_deleted(world):
 def test_the_list_says_so_when_nothing_is_saved(world):
     ana = agent_for(world)
     world["users"]["ana"] = {}
-    ana.student_tools.pending[("delete_data",)] = True
-    assert "nothing is saved yet" in ana.reply("Delete everything")
+    assert "nothing is saved yet" in ask_to_delete(world, ana)

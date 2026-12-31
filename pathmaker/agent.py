@@ -67,7 +67,8 @@ class Agent:
 
     def confirm_availability(self) -> dict:
         """Save the availability change you asked about in your previous reply. Call only after the student said yes."""
-        windows = self.student_tools.asked.pop(("availability",), None)
+        waiting, asked = self.student_tools.pending, self.student_tools.asked
+        windows = asked.get(("availability",))
         if windows is None:
             return {"note": "There is no availability change waiting."}
         self.profile.availability = [schemas.TimeWindow(**w) for w in windows]
@@ -75,9 +76,21 @@ class Agent:
         new, affected = self.student_tools.reschedule(windows, self.student_tools._user().get("schedule", []))
         if affected:
             store.save_user(self.user_id, {"schedule": new})
-            self.student_tools.asked.pop(("schedule",), None)  # an older proposal is now out of date
+        del asked[("availability",)]
         self.student_tools.done.append(True)
-        return {"saved_availability": windows, "saved_schedule": new}
+        result = {"saved_availability": windows, "saved_schedule": new}
+
+        # a schedule that was only proposed can have visits outside the new times: move them and ask again
+        proposal = waiting.get(("schedule",), asked.get(("schedule",)))
+        if proposal:
+            fitted, moved = self.student_tools.reschedule(windows, proposal)
+            if moved:
+                asked.pop(("schedule",), None)
+                waiting.pop(("schedule",), None)
+                if fitted != new:
+                    waiting[("schedule",)] = fitted
+                    result["schedule_needs_confirmation"] = fitted
+        return result
 
     def _hours(self, windows):
         return ", ".join(f"{w.start}–{w.end}" for w in windows) or "none"
@@ -202,11 +215,20 @@ class Agent:
         previous = next((m["text"] for m in reversed(self.messages) if m["role"] == "user"), "")
         latest = user_message.strip().lower()
         self.student_tools.repeated = latest == previous.strip().lower() and latest not in ("yes", "y", "ok", "sim")
+        try:
+            return self._answer(user_message, files)
+        except Exception:  # app.py shows an error, so the student can say yes again
+            self.student_tools.undo_message()
+            self.new_availability = None
+            raise
+
+    def _answer(self, user_message, files):
         self.show_cv = False
         note = ""
         for file in files:
             self.check_cv(file)
             note += f" [attached file: {self.save_file(file)}]"
+        self.student_tools.message = user_message + note  # the note says what a voice message asks for
 
         # availability change found by update_profile: it waits for a yes like everything else
         question = ""
@@ -287,14 +309,29 @@ class Agent:
                  r"|\bnext steps?\b[^.?!\n]* (?:has|have) been (?:added|saved|updated|deleted|marked)\b"
                  
                 r"|\b(?:questions?|answers?)\b[^.?!\n]* (?:has|have) been (?:added|saved|updated|deleted|marked)\b")
-        
+        # "I've deleted all your data", "Your profile has been deleted"
+        gone = r"(?:deleted|removed|erased|cleared|wiped)"
+        data = r"(?:data|profile|information|everything)"
+        deletion = (rf"\bI(?: have|'ve|’ve)?(?: now)?(?: successfully)? {gone} (?:(?:all|of|your|saved|personal) )*{data}\b"
+                    rf"|\b{data} (?:(?:has|have) been|(?:is|are) now|was|were)(?: now)?(?: successfully)? {gone}\b(?! (?:automatically|after|when|if|once|within|from|every|at))")
+
+        def false_deletion(words):  # if nothing is saved any more, saying it was deleted is true
+            return bool(re.search(deletion, words, re.I) and not self.student_tools.done and self._delete_details())
+
+        def false_claim(words):
+            return bool(re.search(claim, words, re.I) and not self.student_tools.done) or false_deletion(words)
+
         text = honest(response.text or "")  # gemini sometimes answers with no text at all
-        if re.search(claim, text, re.I) and not self.student_tools.done:
+        if false_claim(text):
             response = llm.send(chat, "SYSTEM CHECK, not written by the student: your answer says something was saved or deleted, "
                                       "but nothing was. If you haven't called the tool for their request, call it now. Then write "
                                       "your answer to the student again, without mentioning or replying to this check.")
             text = honest(response.text or "")
-        if re.search(claim, text, re.I) and not self.student_tools.done:
+        if false_deletion(text):
+            text = "Nothing has been deleted yet."
+            if ("delete_data",) not in self.student_tools.pending:  # otherwise the app asks for the yes below
+                text += ' If you want to delete your data, write "delete everything".'
+        elif false_claim(text):
             text = "Nothing has been saved yet. Could you tell me again what you want to change?"
         if not text and not question and not self.student_tools.pending:
             text = ("Your change was saved, but I couldn't write an answer." if self.student_tools.done
@@ -307,6 +344,7 @@ class Agent:
             self.discard_cv()
 
         self.student_tools.keep_unanswered()  # what was not answered keeps waiting
+        self.student_tools.renumber()
         summary = self.student_tools.feedback_summary()
         if summary:
             text = re.sub(r'Save this feedback\?( \(yes/no\))?|Here is what I can save:.*?(make it shorter"\.|\Z)',
@@ -341,7 +379,7 @@ class Agent:
 
         if self.show_cv:
             text += self._cv_question()
-        self.messages.append({"role": "user", "text": user_message + note})
-        self.messages.append({"role": "model", "text": text})
-        store.save_conversation(self.user_id, self.conversation_id, self.messages)
+        messages = self.messages + [{"role": "user", "text": user_message + note}, {"role": "model", "text": text}]
+        store.save_conversation(self.user_id, self.conversation_id, messages)
+        self.messages = messages  # only after saving: if the database fails, the student never sees this answer
         return text

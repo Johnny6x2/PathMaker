@@ -24,11 +24,15 @@ These are the tools the assistant can use during a chat. Tools that save or dele
 
 **adjust_schedule** moves or removes visits when the student's free time changes.
 
+**reorder_schedule** changes the order of the visits, for example "HealthAI after DataCorp". The visits swap the times they already have.
+
 **confirm_schedule** saves the schedule the assistant proposed, after the student says yes. The schedule tools above only propose changes.
 
 ## Confirmations
 
-**reject** drops a change that is waiting for an answer when the student says no. It works for the schedule, free time, feedback, deleting feedback and the CV.
+**confirm_availability** saves the student's new free time after they say yes. Saved visits that no longer fit are moved, or removed if there is no free time left.
+
+**reject** drops a change that is waiting for an answer when the student says no. It works for the schedule, free time, feedback, deleting feedback, the CV and deleting all the data.
 
 ## Visits and feedback
 
@@ -49,3 +53,7 @@ These are the tools the assistant can use during a chat. Tools that save or dele
 **save_cv** saves the CV details after the student says they are right.
 
 **search_files** reads the files uploaded in the chat again to answer a question.
+
+## Personal data
+
+**delete_my_data** deletes the student's profile, CV, schedule and feedback. The app first lists what will be deleted and waits for a yes. Past chats and uploaded files stay.

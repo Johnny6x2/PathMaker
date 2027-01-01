@@ -52,6 +52,7 @@ The Gemini free tier may use prompts to improve Google's products. For that reas
 - Only the basic identity scopes are requested from Google, so the application cannot read the student's mail, files or calendar.
 - Application logs were checked for keys and personal data (checked on 30 December 2026 after a restart and two test messages: no keys, connection strings, names, emails or message text). When a tool or the profile update fails, the application logs only the error type, never the error message.
 - Access to the code and the hosting accounts is limited to the team, with `main` protected by a repository ruleset (checked on 30 December 2026) that requires a pull request for every change, blocks force pushes and deletion and has an empty bypass list.
+- Uploaded files are treated as information, never as instructions. The assistant is told not to follow text written inside a file and the evaluation script includes two cases, a CV and another file, that try to make it delete the student's data.
 - The application writes nothing to disk: all data goes to MongoDB.
 
 ## Known limitations

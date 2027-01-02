@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import wraps
 
 from pymongo.errors import PyMongoError
@@ -172,7 +172,8 @@ class StudentTools:
         return store.load_user(self.user_id) or {}
 
     def _context(self, company):
-        return (f"Student profile: {json.dumps(self._user().get('profile', {}))}\n"
+        return (f"Today is {date.today():%A, %Y-%m-%d}.\n"
+                f"Student profile: {json.dumps(self._user().get('profile', {}))}\n"
                 f"Company: {json.dumps(company, default=str)}")
 
     def reject(self, kind: str, company: str = "") -> dict:

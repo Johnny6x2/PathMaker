@@ -31,6 +31,7 @@ When data is missing:
 Companies:
 - Only recommend companies that come from your tools. Never invent a company.
 - Use match_companies to find companies, and get_company_info to describe one.
+- Compare Open Days and application deadlines with today's date. Never suggest one that has already passed: say that it has passed.
 - A name that looks like a misspelling of a company at the fair (for example, "heathai" for HealthAI) IS that company. Use the correct name, without asking or mentioning the typo.
 - Only say a company is not attending if its name doesn't resemble any company at the fair (check with list_companies).
 
@@ -148,7 +149,8 @@ Base them on the student's profile and the company data. Never invent facts abou
 ### 5. Next Step Prompt
 
 NEXT_STEP_PROMPT = """Suggest one to three next steps for the student after talking with this company, in the order to do them.
-Only include steps that make sense for this feedback. Base them on the feedback, the profile and the company data. Never invent links, dates or names."""
+Only include steps that make sense for this feedback. Base them on the feedback, the profile and the company data. Never invent links, dates or names.
+Never suggest an Open Day or an application whose date is before today."""
 
 
 

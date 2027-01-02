@@ -3,6 +3,7 @@ an error while the student confirms, or a new availability together with a propo
 A fake store and a fake model are used, so no key, network or database is needed."""
 import copy
 import os
+from datetime import date
 
 if not os.environ.get("GOOGLE_API_KEY"):
     os.environ["GOOGLE_API_KEY"] = "test-key"  # the client is created when llm is imported, even though no test calls Google
@@ -263,3 +264,11 @@ def test_only_a_clear_yes_deletes_even_if_the_model_confirms(says, db, answer, k
     says(answer, lambda t: (t.delete_feedback("DataCorp", confirmed=True), t.confirm_schedule()))
     assert ("DataCorp" in db["feedback"]) == kept
     assert (db["schedule"] == [VISIT]) == kept
+
+def test_the_model_is_told_todays_date(ana, says, monkeypatch):
+    sent = {}
+    monkeypatch.setattr(agent.llm, "start_chat", lambda **kwargs: sent.update(kwargs))
+    says("When is the DataCorp Open Day?")
+    today = f"{date.today():%Y-%m-%d}"
+    assert today in sent["system"]
+    assert today in ana.student_tools._context(COMPANIES[0])  # used for the questions and the next steps

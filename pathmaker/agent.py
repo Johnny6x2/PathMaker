@@ -1,6 +1,7 @@
 from pathmaker import documents, llm, prompts, schemas, store, tools
 import re
 from difflib import get_close_matches
+from datetime import date
 
 
 def clean_time(time):
@@ -252,7 +253,7 @@ class Agent:
             question += f"\n\nShould I save {'these changes' if affected else 'this change'}? (yes/no)"
             self.new_availability = None
 
-        system = (f"{prompts.SYSTEM_PROMPT}\nStudent profile: {self.profile.model_dump_json()}\n"
+        system = (f"{prompts.SYSTEM_PROMPT}\nToday is {date.today():%A, %Y-%m-%d}.\nStudent profile: {self.profile.model_dump_json()}\n"
                   f"Student CV: {self.cv.model_dump_json() if self.cv else 'not uploaded'}")
         
         cv_asked = self.new_cv is not None and self._cv_key() in self.student_tools.asked

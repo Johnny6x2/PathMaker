@@ -1,0 +1,3 @@
+# The look of the app. Secrets are in secrets.toml, which git ignores.
+[theme]
+primaryColor = "#0F766E"

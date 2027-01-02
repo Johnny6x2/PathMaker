@@ -11,12 +11,26 @@ DISCLOSURE = ("You are chatting with an AI assistant, not a person. "
 NOTICE = ("This is a demo: please use fictional data and do not enter real personal information. "
           "Attached files are sent to Google Gemini and stored.")
 
+TAGLINE = "Your AI guide to the career fair"
+
+WELCOME = ("Hi! I'm PathMaker. I can match you with companies, plan your visits around your free time "
+           "and prepare questions for each stand.\n\n"
+           "You could start with:\n"
+           "- *I study Data Science and I like machine learning.*\n"
+           "- *I'm free from 10h to 13h, build me a schedule.*\n"
+           "- *Which companies fit me?*\n"
+           "- *Give me questions for DataCorp.*\n\n"
+           "You can also attach your CV (PDF or image) or record a voice message.")
+
+ASSISTANT_AVATAR = "🧭"  #the same compass as the page icon
+
 log = logging.getLogger(__name__)
 
 tracing.setup()
 
 st.set_page_config(page_title = "PathMaker", page_icon = "🧭", layout = "centered")
 st.title("PathMaker")
+st.caption(TAGLINE)
 st.info(DISCLOSURE)
 st.caption(NOTICE)
 
@@ -30,10 +44,14 @@ def open_chat(user_id = None, conversation_id = None):
 
 
 def show_login():
+    st.markdown("PathMaker helps you make the most of the career fair:\n"
+                "- Suggests the companies that fit you\n"
+                "- Plans your visits around your free time\n"
+                "- Prepares questions for each stand")
     st.caption("Sign in with your Google account to start. PathMaker does not store your Google name or email.")
     #people must know about the automatic deletion before they sign in
     st.caption(f"Accounts are deleted, with their chats and files, after {config.INACTIVE_DAYS} days without activity.")
-    st.button("Sign in with Google", on_click = st.login)
+    st.button("Sign in with Google", on_click = st.login, type = "primary", icon = ":material/login:")
 
 
 def log_out():
@@ -74,7 +92,11 @@ def show_account(user, chat):
                 if is_open:
                     st.session_state.pop("chat")  #the next run opens a new one
                 st.rerun()
-    if st.button("Delete account"):
+    st.divider()
+    st.subheader("Your data")
+    st.caption("You can also write \u201cdelete everything\u201d in the chat to erase your saved details: "
+               "profile, CV, schedule, feedback, next steps and questions. Chats and files are removed with the delete buttons.")
+    if st.button("Delete account", icon = ":material/delete:"):
         confirm_delete_account(user)
 
 
@@ -101,18 +123,26 @@ chat = st.session_state.chat
 
 #draw the old messages again
 for role, text in chat["shown"]:
-    with st.chat_message(role):
+    with st.chat_message(role, avatar = ASSISTANT_AVATAR if role == "assistant" else None):
         st.markdown(text)
+
+#a new chat is a blank page, so the assistant says hello first. It disappears when the student sends a message.
+welcome = st.empty()
+if not chat["shown"]:
+    with welcome.container():
+        with st.chat_message("assistant", avatar = ASSISTANT_AVATAR):
+            st.markdown(WELCOME)
 
 if message := st.chat_input("Tell me what you are looking for at the fair", submit_mode="disable",
                             accept_file="multiple", accept_audio=True, max_upload_size=10, file_type=["pdf", "png", "jpg", "jpeg", "mp3", "wav"]):
     attached = list(message.files) + ([message.audio] if message.audio else [])
     files = [(a.getvalue(), a.type.replace("x-wav", "wav")) for a in attached]
     message = message.text or "Look at these files."
+    welcome.empty()
     with st.chat_message("user"):
         shown = message + "".join(f"\n\n📎 {a.name}" for a in attached)
         st.markdown(shown)
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar = ASSISTANT_AVATAR):
         with st.spinner("Thinking..."):
             try:
                 with tracing.agent_turn(message, chat["agent"].conversation_id) as turn:
@@ -130,7 +160,7 @@ if message := st.chat_input("Tell me what you are looking for at the fair", subm
     chat["shown"] += [("user", shown), ("assistant", reply)]
 
 with st.sidebar:
-    if st.button("New conversation"):
+    if st.button("New conversation", type = "primary", icon = ":material/add:"):
         st.session_state.chat = open_chat(user_id)
         st.rerun()
     try:

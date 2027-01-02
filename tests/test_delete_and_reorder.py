@@ -161,7 +161,7 @@ def test_after_the_yes_only_this_students_data_is_cleared_and_the_agent_forgets_
     ana = agent_for(world, schedule=TWO_VISITS, feedback={"DataCorp": "Great talk"})
     ana.delete_my_data()
     ana.student_tools.new_message()  # the student answers yes
-    ana.student_tools.message = "yes"
+    ana.student_tools.message = "yes, delete all my data"
     result = ana.delete_my_data(confirmed=True)
     assert result["deleted"].startswith("profile, CV, schedule")  # the list may grow, the start must not change
     assert world["cleared"] == ["ana"]
@@ -198,7 +198,7 @@ def test_a_yes_right_after_the_question_still_deletes(world):
         return type("Response", (), {"text": "Done."})()
 
     world["patch"].setattr(agent.llm, "send", says_yes)
-    ana.reply("yes")
+    ana.reply("yes, delete all my data")
     assert world["cleared"] == ["ana"]
 
 
@@ -237,7 +237,7 @@ def test_a_true_deletion_can_be_said_now_and_in_later_messages(world):
         return type("Response", (), {"text": "I've deleted all your data."})()
 
     world["patch"].setattr(agent.llm, "send", says_yes)
-    assert ana.reply("yes") == "I've deleted all your data."
+    assert ana.reply("yes, delete all my data") == "I've deleted all your data."
     world["patch"].setattr(agent.llm, "send", FakeModel(["Yes, your data has been deleted."]).send)
     assert ana.reply("Is it gone?") == "Yes, your data has been deleted."
 

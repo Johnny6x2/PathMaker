@@ -333,7 +333,8 @@ class StudentTools:
             end = begin + timedelta(minutes=config.VISIT_MINUTES)
             slot = {"company": found["name"], "start": f"{begin:%H:%M}", "end": f"{end:%H:%M}"}
             if not self._is_free(begin, end):
-                return {"error": "The student is not free at that time."}
+                return {"error": "The student is not free at that time. Nothing changed. "
+                 "Don't try another time: tell them and ask which one they want."}
             if clashes(slot) and not replace:
                 return {"error": "That time is taken. Ask: replace it, or use the next free time?",
                         "taken_by": clashes(slot), "next_free": free[0]["start"] if free else None}

@@ -12,6 +12,8 @@ def clean_time(time):
 def merge_windows(windows):
     for w in windows:
         w.start, w.end = clean_time(w.start), clean_time(w.end)
+        if len(w.start) != 5 or len(w.end) != 5:
+            raise ValueError("not a real time window")
         if not ("00:00" <= w.start < w.end <= "24:00" and w.start[3:] < "60" and w.end[3:] < "60"):
             raise ValueError("not a real time window")
     merged = []
@@ -188,10 +190,10 @@ class Agent:
     @tools._safe
     def delete_my_data(self, confirmed: bool = False) -> dict:
         """Delete ALL the student's saved details: profile, CV, schedule, feedback, next steps and questions. Only if they clearly ask to delete all their information, never for "delete that". Set confirmed to True only after they said yes."""
-        said_yes = bool(re.fullmatch(r"\s*(yes|y|sim)(,? (please|delete (it|everything|all)))?[\s.!]*", self.student_tools.message, re.I))
+        said_yes = bool(re.fullmatch(r"\s*yes,? delete all my data[\s.!]*", self.student_tools.message, re.I))
         if not self.student_tools._approved(("delete_data",), True, confirmed and said_yes):
-            return {"needs_confirmation": "Not deleted yet. The app lists what will be deleted after your answer. "
-                                          "Don't list it yourself."}
+            return {"needs_confirmation": "Not deleted yet. The app lists what will be deleted and how to confirm after your answer. "
+                              "Don't list it, and don't ask yes or no."}
         store.clear_user(self.user_id)
         self.profile, self.cv, self.new_cv = schemas.StudentProfile(), None, None
         self.new_availability, self.show_cv = None, False
@@ -217,7 +219,7 @@ class Agent:
         self.student_tools.new_message()
         previous = next((m["text"] for m in reversed(self.messages) if m["role"] == "user"), "")
         latest = user_message.strip().lower()
-        self.student_tools.repeated = latest == previous.strip().lower() and latest not in ("yes", "y", "ok", "sim")
+        self.student_tools.repeated = latest == previous.strip().lower() and latest not in ("yes", "y", "ok", "sim", "yes, delete all my data")
         try:
             return self._answer(user_message, files)
         except Exception:  # app.py shows an error, so the student can say yes again
@@ -352,7 +354,8 @@ class Agent:
                 waiting.append(f"Availability: {hours or 'none'}")
             elif key[0] == "delete_data":
                 lines = self._delete_details() or ["nothing is saved yet"]
-                waiting.append("Delete all of this (past chats and uploaded files stay):\n  - " + "\n  - ".join(lines))
+                waiting.append("Delete all of this (past chats and uploaded files stay):\n  - " + "\n  - ".join(lines)
+                                + '\n\nTo confirm, write exactly: "yes, delete all my data"')
             elif key[0] == "delete_feedback":
                 waiting.append(f"Delete the feedback for {key[1]}")
             elif key[0] == "cv" and self.new_cv and not self.show_cv and key == self._cv_key():

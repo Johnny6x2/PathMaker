@@ -43,6 +43,8 @@ MODEL = "gemini-3.5-flash-lite"
 MODEL_ATTEMPTS = 3
 RETRY_PAUSE = 2
 QUOTA_PAUSE = 20
+MAX_CHARS = 2000
+MAX_FILES = 3
 
 # Schedule: minutes planned for each company stand.
 VISIT_MINUTES = 20

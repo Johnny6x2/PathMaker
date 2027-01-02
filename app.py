@@ -133,9 +133,11 @@ if not chat["shown"]:
         with st.chat_message("assistant", avatar = ASSISTANT_AVATAR):
             st.markdown(WELCOME)
 
-if message := st.chat_input("Tell me what you are looking for at the fair", submit_mode="disable",
+if message := st.chat_input("Tell me what you are looking for at the fair", max_chars=config.MAX_CHARS,submit_mode="disable",
                             accept_file="multiple", accept_audio=True, max_upload_size=10, file_type=["pdf", "png", "jpg", "jpeg", "mp3", "wav"]):
-    attached = list(message.files) + ([message.audio] if message.audio else [])
+    if len(message.files) > config.MAX_FILES:
+        st.warning(f"Only the first {config.MAX_FILES} files were read.")
+    attached = list(message.files)[:config.MAX_FILES] + ([message.audio] if message.audio else [])
     files = [(a.getvalue(), a.type.replace("x-wav", "wav")) for a in attached]
     message = message.text or "Look at these files."
     welcome.empty()

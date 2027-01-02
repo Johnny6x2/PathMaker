@@ -119,7 +119,10 @@ def list_companies() -> dict:
 
 # ----------------------------------------- Student Tools -------------------------------------------
 
-
+# the message must START with a yes: "yes for DataCorp, no for HealthAI" counts, "no, keep it" doesn't
+YES = re.compile(r"\s*(?:yes|yep|yeah|y|sim|ok|okay|sure|confirm|go ahead|save it|that['’]?s right)\b", re.I)
+NOT_A_YES = {"needs_confirmation": "Nothing was changed: the student's latest message is not a clear yes. "
+                                   "If they said no, call reject. Otherwise ask them to answer yes or no."}
 
 class StudentTools:
     def __init__(self, user_id):
@@ -147,9 +150,13 @@ class StudentTools:
         self.deleted = {}
         self.done = []
 
+    def said_yes(self):
+        """Checked in code, so the model can't turn a no into a yes."""
+        return bool(YES.match(self.message)) and not self.repeated
+
     def _approved(self, key, value, confirmed):
-        # the model can't confirm by itself: the change must have been proposed one message before
-        if confirmed and key in self.asked and not self.repeated:
+        # the change must have been proposed one message before, and the student must have said yes
+        if confirmed and key in self.asked and self.said_yes():
             return True
         self.pending[key] = value
         return False
@@ -285,6 +292,8 @@ class StudentTools:
         new = self.asked.get(("schedule",))
         if new is None:
             return {"note": "There is no schedule waiting."}
+        if not self.said_yes():
+            return NOT_A_YES
         self._confirm(("schedule",), lambda visits: store.save_user(self.user_id, {"schedule": visits}))
         return {"saved_schedule": new}
 
@@ -527,6 +536,8 @@ class StudentTools:
         keys = [k for k in self.asked if k[0] == "questions" and company.lower() in k[1].lower()]
         if not keys:
             return {"note": "There is no question change waiting."}
+        if not self.said_yes():
+            return NOT_A_YES
         saved = self._user().get("questions", {})
         for key in keys:
             saved[key[1]] = self.asked[key]
@@ -600,6 +611,8 @@ class StudentTools:
         new = self.asked.get(("steps",))
         if new is None:
             return {"note": "There is no next steps change waiting."}
+        if not self.said_yes():
+            return NOT_A_YES
         self._confirm(("steps",), lambda steps: store.save_user(self.user_id, {"next_steps": steps}))
         return {"saved_next_steps": new}
 

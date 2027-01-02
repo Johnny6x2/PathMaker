@@ -88,7 +88,7 @@ The student has one list of next steps, with up to 20 items. The tools that add,
 
 ## Personal data
 
-**delete_my_data** deletes the student's profile, CV, schedule, feedback, next steps and questions. The app first lists what will be deleted and waits for a yes. Past chats and uploaded files stay.
+**delete_my_data** deletes the student's profile, CV, schedule, feedback, next steps and questions. The app first lists what will be deleted and waits for "yes, delete all my data". Past chats and uploaded files stay.
 
 ## Reference
 Common failure: most tools return {"error": "This is not available right now."} on an exception.

@@ -48,6 +48,7 @@ def test_new_questions_are_only_proposed_until_the_yes(world, ana):
     assert ana.confirm_questions() == {"note": "There is no question change waiting."}  #same message: not a yes
     assert saved(world, "questions") is None
     ana.new_message()  #the student answers yes
+    ana.message = "yes"
     assert ana.confirm_questions() == {"saved": ["DataCorp"]}
     assert [q["question"] for q in saved(world, "questions")["DataCorp"]] == ["Do you hire interns?", "Which tools do you use?"]
 
@@ -81,6 +82,7 @@ def test_deleting_questions_renumbers_the_rest_and_needs_the_yes(world, ana):
     world["users"]["ana"]["questions"] = {"DataCorp": [question(1, "A?"), question(2, "B?"), question(3, "C?")]}
     ana.delete_questions("DataCorp", [2])
     ana.new_message()
+    ana.message = "yes"
     ana.confirm_questions()
     assert [(q["id"], q["question"]) for q in saved(world, "questions")["DataCorp"]] == [(1, "A?"), (2, "C?")]
 
@@ -95,6 +97,7 @@ def test_changes_to_the_same_company_stack_before_the_yes(world, ana):
     ana.add_questions("DataCorp", ["First?"])
     ana.add_questions("DataCorp", ["Second?"], more = True)
     ana.new_message()
+    ana.message = "yes"
     ana.confirm_questions()
     assert [q["question"] for q in saved(world, "questions")["DataCorp"]] == ["First?", "Second?"]
 
@@ -102,6 +105,7 @@ def test_changes_to_the_same_company_stack_before_the_yes(world, ana):
 def test_saying_no_drops_the_proposed_questions(world, ana):
     ana.add_questions("DataCorp", ["First?"])
     ana.new_message()
+    ana.message = "yes"
     ana.reject("questions")
     assert ana.confirm_questions() == {"note": "There is no question change waiting."}
     assert saved(world, "questions") is None
@@ -115,6 +119,7 @@ def test_next_steps_are_only_proposed_until_the_yes(world, ana):
     assert ana.confirm_next_steps() == {"note": "There is no next steps change waiting."}
     assert saved(world, "next_steps") is None
     ana.new_message()
+    ana.message = "yes"
     ana.confirm_next_steps()
     assert [s["text"] for s in saved(world, "next_steps")] == ["Email DataCorp", "Update my CV"]
 
@@ -124,6 +129,7 @@ def test_a_step_can_be_added_at_a_position(world, ana):
     result = ana.add_next_steps(["Update my CV"], position = 2)
     assert [s["text"] for s in result["new"]] == ["Apply", "Update my CV", "Follow up"]
     ana.new_message()  #the numbers follow the new order when the student sees the list
+    ana.message = "yes"
     ana.confirm_next_steps()
     assert [(s["id"], s["text"]) for s in saved(world, "next_steps")] == [(1, "Apply"), (2, "Update my CV"), (3, "Follow up")]
 
@@ -157,6 +163,7 @@ def test_new_suggestions_replace_old_ones_but_keep_done_steps_and_the_students_o
 def test_saying_no_drops_the_proposed_steps(world, ana):
     ana.add_next_steps(["Email DataCorp"])
     ana.new_message()
+    ana.message = "yes"
     ana.reject("steps")
     assert ana.confirm_next_steps()["note"].startswith("There is no")
     assert saved(world, "next_steps") is None

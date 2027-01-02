@@ -70,6 +70,7 @@ def test_reorder_only_proposes_and_saves_nothing_before_the_yes(world):
     ana.reorder_schedule(["HealthAI", "DataCorp"])
     assert world["users"]["ana"]["schedule"] == TWO_VISITS
     ana.new_message()  # the student answers yes
+    ana.message = "yes"
     ana.confirm_schedule()
     assert times(world["users"]["ana"]["schedule"])[0] == ("HealthAI", "10:00", "10:20")
 

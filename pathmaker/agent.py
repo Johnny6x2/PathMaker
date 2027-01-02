@@ -75,6 +75,8 @@ class Agent:
         windows = asked.get(("availability",))
         if windows is None:
             return {"note": "There is no availability change waiting."}
+        if not self.student_tools.said_yes():
+            return tools.NOT_A_YES
         self.profile.availability = [schemas.TimeWindow(**w) for w in windows]
         store.save_user(self.user_id, {"profile": self.profile.model_dump()})
         new, affected = self.student_tools.reschedule(windows, self.student_tools._user().get("schedule", []))
@@ -139,7 +141,7 @@ class Agent:
         Set confirmed to True only after the student said yes."""
         if self.new_cv is None:
             return {"note": "There is no new CV waiting."}
-        if not (confirmed and self._cv_key() in self.student_tools.asked):
+        if not (confirmed and self.student_tools.said_yes() and self._cv_key() in self.student_tools.asked):
             self.show_cv = True
             return {"needs_confirmation": "Not saved yet. The details and the yes or no question are added after your answer. "
                                           "Don't list the details and don't ask if they are right."}

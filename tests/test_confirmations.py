@@ -255,3 +255,11 @@ def test_a_proposed_visit_with_no_room_left_is_not_saved(db, ana, says):
     ask_both(ana, "14:00", "14:10")
     says("yes", lambda tools: (ana.confirm_availability(), tools.confirm_schedule()))
     assert db.get("schedule", []) == [] and ana.student_tools.pending == {}
+
+@pytest.mark.parametrize("answer, kept", [("no, keep it", True), ("correct my age", True), ("yes", False), ("Sim!", False)])
+def test_only_a_clear_yes_deletes_even_if_the_model_confirms(says, db, answer, kept):
+    db.update({"feedback": {"DataCorp": "Great"}, "schedule": [VISIT]})
+    says("delete both", lambda t: (t.delete_feedback("DataCorp"), t.remove_from_schedule("DataCorp")))
+    says(answer, lambda t: (t.delete_feedback("DataCorp", confirmed=True), t.confirm_schedule()))
+    assert ("DataCorp" in db["feedback"]) == kept
+    assert (db["schedule"] == [VISIT]) == kept

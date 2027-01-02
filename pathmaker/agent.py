@@ -41,6 +41,11 @@ class Agent:
         self.new_availability = None  # waiting for a yes
         self.tools = [tools.match_companies, tools.get_company_info, tools.list_companies, 
                       self.search_files, self.save_cv, self.correct_cv, self.confirm_availability, self.delete_my_data,*self.student_tools.all()]           
+
+    def transcribe(self, voice):
+        """Turns a voice message into text, so it is handled like a typed one (profile, yes or no). Empty if nobody speaks."""
+        heard = llm.ask(prompts.TRANSCRIPT_PROMPT, schema=schemas.Transcript, file=voice)
+        return heard.text.strip() if heard else ""
     
     ### 1. Student Profile
 

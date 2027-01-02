@@ -30,15 +30,26 @@ def marked_active():
     return []
 
 
+
 @pytest.fixture
-def app(monkeypatch, broken_model, broken_profile, marked_active):
+def profile_messages():
+    """What the profile update received."""
+    return []
+
+
+@pytest.fixture
+def app(monkeypatch, broken_model, broken_profile, marked_active, profile_messages):
     class FakeAgent:
         def __init__(self, user_id, conversation_id):
             self.user_id = user_id
             self.conversation_id = conversation_id
             self.messages = []
 
+        def transcribe(self, voice):
+            return voice[0].decode()  # the fake recording is just its words
+
         def update_profile(self, text):
+            profile_messages.append(text)
             if broken_profile:
                 raise RuntimeError("503 UNAVAILABLE")
 
@@ -147,3 +158,12 @@ def test_the_sidebar_points_to_deleting_everything_in_the_chat(app):
     app.run()
     assert any("delete everything" in caption.value for caption in app.sidebar.caption)
     assert "Your data" in [subheader.value for subheader in app.sidebar.subheader]
+
+@pytest.mark.parametrize("words, answer", [("I'm free from 10 to 12", "echo: I'm free from 10 to 12"), ("", "I couldn't hear anything")])
+def test_a_voice_message_is_handled_like_a_typed_one(app, monkeypatch, profile_messages, words, answer):
+    recording = types.SimpleNamespace(getvalue = lambda: words.encode(), type = "audio/wav", name = "voice.wav")
+    monkeypatch.setattr(st, "chat_input", lambda *args, **kwargs: types.SimpleNamespace(text = "", files = [], audio = recording))
+    app.run()
+    assert not app.exception
+    assert app.chat_message[-1].markdown[0].value.startswith(answer)
+    assert profile_messages == ([words] if words else [])

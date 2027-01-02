@@ -48,10 +48,11 @@ def agent_turn(message, conversation_id):
         raise failure  # only after the box is closed, or Langfuse would record the whole error message
 
 
-def end_turn(turn, reply):
-    """The student got an answer."""
-    turn.update(output=_content(reply), metadata={"outcome": "answer"})
-
+def end_turn(turn, reply, outcome="answer"):
+    """How the message ended. Anything but "answer" (round_cap or no_answer) is marked as an error."""
+    failed = outcome != "answer"
+    turn.update(output=_content(reply), metadata={"outcome": outcome},
+                level="ERROR" if failed else None, status_message=outcome if failed else None)
 
 @contextlib.contextmanager
 def model_call(name, model, sent):

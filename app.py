@@ -162,9 +162,11 @@ if message := st.chat_input("Tell me what you are looking for at the fair", max_
                             #The profile only helps the next answers, so if it fails this answer must still arrive
                             log.warning("The profile could not be updated this time: %s", type(error).__name__)
                         reply = chat["agent"].reply(message, files)
+                        outcome = chat["agent"].outcome
                     else:
                         reply = "I couldn't hear anything in that recording. Please try again or type your message."
-                    tracing.end_turn(turn, reply)
+                        outcome = "answer"
+                    tracing.end_turn(turn, reply, outcome)
             except Exception as error:
                 log.exception("The agent failed")
                 if getattr(error, "code", None) == 429:

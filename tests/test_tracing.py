@@ -87,3 +87,12 @@ def test_an_error_message_never_reaches_the_trace(traces, monkeypatch):
     assert len(spans) == 2
     assert all(span.attributes["langfuse.observation.level"] == "ERROR" for span in spans)
     assert "Ana" not in "".join(span.to_json() for span in spans)
+
+
+def test_a_message_that_hit_the_round_limit_is_marked_as_an_error(traces):
+    with tracing.agent_turn(SECRET, "chat-1") as turn:
+        tracing.end_turn(turn, "Sorry", "round_cap")
+    client.flush()
+    span = memory.get_finished_spans()[-1]
+    assert span.attributes["langfuse.observation.level"] == "ERROR"
+    assert "round_cap" in span.to_json()

@@ -44,6 +44,7 @@ def app(monkeypatch, broken_model, broken_profile, marked_active, profile_messag
             self.user_id = user_id
             self.conversation_id = conversation_id
             self.messages = []
+            self.outcome = "answer"
 
         def transcribe(self, voice):
             return voice[0].decode()  # the fake recording is just its words

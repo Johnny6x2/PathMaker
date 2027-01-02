@@ -3,8 +3,7 @@ from google.genai import types
 from pathmaker import config, tracing
 from google.genai import errors
 import time
-from pydantic import validate_call
-
+from pydantic import ValidationError, validate_call
 
 
 client = genai.Client(api_key=config.API_KEY)
@@ -30,7 +29,7 @@ def retry(call):
             if error.code not in (429, 500, 503, 504) or attempt >= attempts - 1:
                 raise
             time.sleep(config.QUOTA_PAUSE if error.code == 429 else config.RETRY_PAUSE)
-            
+
 def traced(name, sent, call):
     """Same as retry, but each try is one box in the trace, so a 503 that was tried again shows up in red."""
     def once():
@@ -92,7 +91,14 @@ def _run_tool(functions, call):
     arguments = call.args or {}
     with tracing.tool_call(call.name, arguments) as box:
         try:
-            result = validate_call(functions[call.name])(**arguments)
+            if call.name in functions:
+                result = validate_call(functions[call.name])(**arguments)
+            else:
+                result = {"error": f"There is no tool called {call.name}. Use only these: {', '.join(functions)}."}
+        except ValidationError as error:  # says which argument is wrong, so Gemini can correct it
+            problems = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
+            result = {"error": f"Nothing was done. Wrong arguments for {call.name}: {problems}. Correct them and call it again. "
+                               "If you don't know a value, ask the student. Never invent it."}
         except Exception as error:
             print("tool failed:", call.name, type(error).__name__)
             result = {"error": "This tool is not available right now."}

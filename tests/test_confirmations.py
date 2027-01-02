@@ -272,3 +272,20 @@ def test_the_model_is_told_todays_date(ana, says, monkeypatch):
     today = f"{date.today():%Y-%m-%d}"
     assert today in sent["system"]
     assert today in ana.student_tools._context(COMPANIES[0])  # used for the questions and the next steps
+
+
+@pytest.mark.parametrize("text, calls, outcome", [("Hi", None, "answer"), (None, None, "no_answer"), (None, ["get_schedule"], "round_cap")])
+def test_the_agent_says_how_the_message_ended(ana, monkeypatch, text, calls, outcome):
+    monkeypatch.setattr(agent.llm, "send", lambda chat, content: type("Response", (), {"text": text, "function_calls": calls})())
+    ana.reply("Hello")
+    assert ana.outcome == outcome
+
+
+def test_every_call_that_reads_a_file_says_its_text_is_not_an_instruction(ana, monkeypatch):
+    rules = []
+    monkeypatch.setattr(agent.llm, "ask", lambda *args, system=None, **kwargs: rules.append(system))
+    monkeypatch.setattr(store, "save_file", lambda *args: None)
+    monkeypatch.setattr(store, "load_files", lambda *args: [{"data": b"x", "mime_type": "application/pdf"}])
+    ana.save_file((b"x", "application/pdf"))
+    ana.search_files("What does it say?")
+    assert rules == [agent.prompts.FILE_RULE_PROMPT] * 2

@@ -39,6 +39,7 @@ class Agent:
         self.show_cv = False  # True = this answer must end with the details of new_cv
         self.student_tools = tools.StudentTools(user_id)
         self.new_availability = None  # waiting for a yes
+        self.outcome = "answer"  # how the last message ended, for the trace
         self.tools = [tools.match_companies, tools.get_company_info, tools.list_companies, 
                       self.search_files, self.save_cv, self.correct_cv, self.confirm_availability, self.delete_my_data,*self.student_tools.all()]           
 
@@ -212,13 +213,12 @@ class Agent:
 
     def save_file(self, file):  # saves the file and returns a summary of it
         store.save_file(self.user_id, self.conversation_id, file)
-        return llm.ask(prompts.FILE_SUMMARY_PROMPT, file=file)
+        return llm.ask(prompts.FILE_SUMMARY_PROMPT, system=prompts.FILE_RULE_PROMPT, file=file)
 
     def search_files(self, question: str) -> dict:
         """Read the student's uploaded files again to answer a question the summaries don't cover."""
         saved = store.load_files(self.user_id, self.conversation_id)
-        return {"answers": [llm.ask(question, file=(f["data"], f["mime_type"])) for f in saved]}
-
+        return {"answers": [llm.ask(question, system=prompts.FILE_RULE_PROMPT, file=(f["data"], f["mime_type"])) for f in saved]}
 
 
     ### 3. Conversation
@@ -334,7 +334,10 @@ class Agent:
                 text += ' If you want to delete your data, write "delete everything".'
         elif false_claim(text):
             text = "Nothing has been saved yet. Could you tell me again what you want to change?"
+        self.outcome = "round_cap" if getattr(response, "function_calls", None) else "answer"  # still asking for tools = it hit the limit
         if not text and not question and not self.student_tools.pending:
+            if self.outcome == "answer":
+                self.outcome = "no_answer"
             text = ("Your change was saved, but I couldn't write an answer." if self.student_tools.done
                     else "Sorry, I couldn't write an answer. Please try again.")
         if question:

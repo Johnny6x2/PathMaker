@@ -18,6 +18,7 @@ Every page shows a banner above the chat saying that the user is talking to an A
 | Profile: name, age, field of study, interests, companies of interest, availability, goals | Extracted by the model from what the student writes | MongoDB Atlas, user record |
 | CV data: name, contacts, location, education, experience, skills, projects, languages and more | Extracted by the model from an uploaded CV | MongoDB Atlas, user record |
 | Uploaded files (PDF, images, audio) | Uploaded by the student | MongoDB Atlas, files collection |
+| Voice messages recorded in the chat | Recorded by the student | The recording is sent to Gemini and not stored. Only its text is kept, in the conversation |
 | Conversations: the student's messages and the assistant's answers, with a title taken from the first message | The chat | MongoDB Atlas, conversations collection |
 | Schedule, feedback, next steps, and questions and answers for companies | Written by the student in the chat and saved by the assistant on request | MongoDB Atlas, user record |
 

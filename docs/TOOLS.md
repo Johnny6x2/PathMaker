@@ -93,6 +93,8 @@ The student has one list of next steps, with up to 20 items. The tools that add,
 ## Reference
 Common failure: most tools return {"error": "This is not available right now."} on an exception.
 
+Wrong arguments or an unknown tool return an error that says what to correct. An unknown company returns an error that points to `list_companies`. The code checks that the student's message starts with a yes before a proposed change is saved. Deleting all the data needs the exact words "yes, delete all my data".
+
 | Tool (parameters) | Returns | Specific failures |
 |---|---|---|
 | match_companies(field_of_study="", interests=[]) | matches (max 3) | no match; data unavailable |

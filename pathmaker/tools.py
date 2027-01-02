@@ -18,6 +18,8 @@ def _find_company(name):
             return c
     return None
 
+def _not_found(name):
+        return {"error": f"Company '{name}' not found. Nothing was done. Call list_companies to see the valid names, then try again with the right one."}
 
 
 # degree words at the start of a field of study: "BSc in Data Science" and "Data Science" must find the same companies
@@ -29,7 +31,10 @@ DEGREE = re.compile(r"^(?:(?:b\.?sc|m\.?sc|ph\.?d|b\.?a|m\.?a|(?:bachelor|master
 # degrees that companies don't usually write in their data, with the areas that fit them
 RELATED = {
     "information management": ["business intelligence", "dashboards"],
-    "information systems": ["business intelligence", "databases", "data engineer"]}
+    "information systems": ["business intelligence", "databases", "data engineer"],
+    "computer science": ["software", "cloud", "cybersecurity", "data engineer", "machine learning"],
+    "economics": ["finance", "risk", "statistics"],
+    "mathematics": ["statistics", "machine learning", "risk"]}
 
 
 
@@ -104,7 +109,7 @@ def get_company_info(name: str) -> dict:
     for c in companies:
         if c["name"].lower() == name.lower():
             return c
-    return {"error": f"Company '{name}' not found. Use match_companies to see valid names."}
+    return _not_found(name)
 
 
 
@@ -121,6 +126,9 @@ def list_companies() -> dict:
 
 # the message must START with a yes: "yes for DataCorp, no for HealthAI" counts, "no, keep it" doesn't
 YES = re.compile(r"\s*(?:yes|yep|yeah|y|sim|ok|okay|sure|confirm|go ahead|save it|that['’]?s right)\b", re.I)
+# a message that is ONLY a yes, such as "Yes.", "yes please" or "Sim!": the student can say it twice in a row
+ONLY_YES = re.compile(r"\s*(?:yes|yep|yeah|y|sim|ok|okay|sure|confirm|go ahead|save it|that['’]?s right|yes,? delete all my data)"
+                      r"(?:,? (?:please|thanks|thank you|por favor|save it|go ahead))?[\s.!]*", re.I)
 NOT_A_YES = {"needs_confirmation": "Nothing was changed: the student's latest message is not a clear yes. "
                                    "If they said no, call reject. Otherwise ask them to answer yes or no."}
 
@@ -310,14 +318,14 @@ class StudentTools:
         for name in companies:
             found = _find_company(name)
             if found is None:
-                return {"error": f"Company '{name}' not found."}
+                return _not_found(name)
             if found["name"] not in names:
                 names.append(found["name"])
         schedule, waiting = self._plan(names)
         if not schedule:
             return {"error": "No visit fits. Ask the student when they are free."}
         return {**self._save_schedule(schedule), "did_not_fit": waiting}
-
+    
     @_safe
     def add_to_schedule(self, company: str, start: str = "", replace: bool = False) -> dict:
         """Add one company, or move it, without changing the other visits.
@@ -327,7 +335,7 @@ class StudentTools:
         if not self._user().get("profile", {}).get("availability"):
             return {"error": "Availability unknown. Ask the student when they are free. Do not offer to save."}
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         others = [v for v in self._draft() if v["company"] != found["name"]]
 
         def clashes(slot):
@@ -447,7 +455,7 @@ class StudentTools:
         """Write questions the student can ask at a company's stand."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         result = llm.ask(self._context(found), system=prompts.QUESTIONS_PROMPT, schema=schemas.Questions)
         asked_for = re.search(r"quest|pergunt", self.message, re.I)
         if not asked_for or self._questions(found["name"]):
@@ -476,7 +484,7 @@ class StudentTools:
             return {"questions": saved}
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         return {"questions": {found["name"]: saved.get(found["name"], [])}}
 
     @_safe
@@ -485,7 +493,7 @@ class StudentTools:
         more: True only if the student's latest message asks for more questions or gives their own."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         questions = self._questions(found["name"])
         if questions and not more:
             return {"note": "This company already has questions, so nothing was added.", "questions": questions}
@@ -501,7 +509,7 @@ class StudentTools:
         status: "asked" or "not asked"."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         questions = [dict(q) for q in self._questions(found["name"])]
         question = next((q for q in questions if q["id"] == question_id), None)
         if question is None:
@@ -523,7 +531,7 @@ class StudentTools:
         """Propose deleting questions of one company. question_ids: the numbers the student saw, they don't change while you answer."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         questions = self._questions(found["name"])
         new, error = self._delete(("questions", found["name"]), questions, question_ids)
         if error:
@@ -554,7 +562,7 @@ class StudentTools:
         """Suggest what to do after talking with a company: one to three steps."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         message = f"{self._context(found)}\nFeedback: {feedback}"
         result = llm.ask(message, system=prompts.NEXT_STEP_PROMPT, schema=schemas.NextSteps)
         return result.model_dump()
@@ -653,7 +661,7 @@ class StudentTools:
         Set confirmed to True only after the student said yes."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         key = ("feedback", found["name"])
         self.warnings[found["name"]] = warning.strip()
         if not self._approved(key, feedback, confirmed):

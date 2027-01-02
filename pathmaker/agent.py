@@ -227,7 +227,7 @@ class Agent:
         self.student_tools.new_message()
         previous = next((m["text"] for m in reversed(self.messages) if m["role"] == "user"), "")
         latest = user_message.strip().lower()
-        self.student_tools.repeated = latest == previous.strip().lower() and latest not in ("yes", "y", "ok", "sim", "yes, delete all my data")
+        self.student_tools.repeated = latest == previous.strip().lower() and not tools.ONLY_YES.fullmatch(latest)
         try:
             return self._answer(user_message, files)
         except Exception:  # app.py shows an error, so the student can say yes again

@@ -700,33 +700,4 @@ def search_web(query: str) -> dict:
 
 # ----------------------------------------- Tools --------------------------------------------
 
-# Every tool is explained in docs/TOOLS.md. (asks) = only saves after the student says yes
-
-# Companies
-# 1.  match_companies(field_of_study, interests)          -> the 3 companies that fit best (read-only)
-# 2.  get_company_info(name)                              -> details of one company (read-only)
-# 3.  list_companies()                                    -> every company and its roles (read-only)
-
-# Schedule
-# 4.  get_schedule()                                      -> shows the saved schedule (read-only)
-# 5.  build_schedule(companies, confirmed)                -> builds a whole new schedule (writes, asks)
-# 6.  add_to_schedule(company, start, replace, confirmed) -> adds or moves one visit (writes, asks)
-# 7.  remove_from_schedule(company, confirmed)            -> removes one visit (deletes, asks)
-# 8.  adjust_schedule(confirmed)                          -> fixes the schedule when the free time changes (writes, asks)
-
-# Visits and feedback
-# 9.  generate_questions(company)                         -> questions to ask at the stand (read-only)
-# 10. suggest_next_step(company, feedback)                -> email / LinkedIn / Open Day / apply (read-only)
-# 11. save_feedback(company, feedback, confirmed)         -> saves the student's opinion (writes, asks)
-# 12. get_feedback()                                      -> shows the saved feedback (read-only)
-# 13. delete_feedback(company, confirmed)                 -> deletes the feedback about one company (deletes, asks)
-
-# Additional
-# 14. search_web(query)                                   -> searches Google (read-only)
-
-# In agent.py
-# 15. search_files(question)                              -> reads the uploaded files again (read-only)
-# 16. correct_cv(correction)                              -> corrects the CV details and shows them again (saves nothing)
-# 17. save_cv(confirmed)                                  -> saves the CV details (writes, asks)
-
-# LEFT OUT: sending interest counts to companies (matching stays on the student's side), push notifications.
+# Every tool is explained in docs/TOOLS.md.

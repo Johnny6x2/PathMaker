@@ -8,7 +8,8 @@ from pathmaker.agent import Agent
 DISCLOSURE = ("You are chatting with an AI assistant, not a person. "
               "Its answers can be wrong, so check important details with the companies.")
 
-NOTICE = ("This is a demo: please use fictional data and do not enter real personal information.")
+NOTICE = ("This is a demo: please use fictional data and do not enter real personal information. "
+          "Attached files are sent to Google Gemini and stored.")
 
 log = logging.getLogger(__name__)
 
@@ -89,8 +90,13 @@ user_id = user["id"]
 if "chat" not in st.session_state:
     #opening the app counts as activity, because streamlit keeps people signed in and they may not log in again for weeks
     #it is inside this if so it runs when the app is opened and not on every click
-    store.mark_active(user_id)
-    st.session_state.chat = open_chat(user_id)
+    try:
+        store.mark_active(user_id)
+        st.session_state.chat = open_chat(user_id)
+    except (PyMongoError, RuntimeError):
+        log.exception("The database failed")
+        st.error("PathMaker is not available right now. Please try again in a moment.")
+        st.stop()
 chat = st.session_state.chat
 
 #draw the old messages again

@@ -137,3 +137,43 @@ Base them on the student's profile and the company data. Never invent facts abou
 
 NEXT_STEP_PROMPT = """Suggest one to three next steps for the student after talking with this company, in the order to do them.
 Only include steps that make sense for this feedback. Base them on the feedback, the profile and the company data. Never invent links, dates or names."""
+
+
+
+### 6. Texts the agent adds to the system prompt, depending on what is waiting
+
+CV_ASKED_PROMPT = ("\nThe student was shown the details read from their CV and asked if they are right. If they clearly say yes, "
+                   "call save_cv(confirmed=True). If they want to change something, call correct_cv. If they say no, call reject with kind cv.")
+
+CV_UPLOADED_PROMPT = ("\nThe student just uploaded a CV. The details read from it are shown right after your answer, with the question if they are right. "
+                      "Don't list them, don't ask if they are right, don't ask for the CV and don't say it was saved.")
+
+AVAILABILITY_ASKED_PROMPT = "\nYou asked whether to change their availability to {}. If they say yes, call confirm_availability."
+
+AVAILABILITY_NOT_SAVED_PROMPT = ("\nThe new availability is NOT saved yet. Never say it was saved or updated. "
+                                 "The app asks the yes/no question itself, so don't ask it, and don't ask for other missing information. "
+                                 "Handle everything else in the message now; scheduling that needs the new times waits for the yes.")
+
+SCHEDULE_ASKED_PROMPT = "\nYou proposed this schedule: {}. If they say yes, call confirm_schedule before any other schedule change."
+
+STEPS_ASKED_PROMPT = "\nYou proposed this next steps list: {}. If they say yes, call confirm_next_steps."
+
+QUESTIONS_ASKED_PROMPT = "\nYou proposed these questions: {}. If they say yes, call confirm_questions."
+
+RESCHEDULE_PROMPT = ("\nSome saved visits are outside the student's availability. Nothing has changed yet."
+                     "\nProposed schedule: {}. Visits that don't fit: {}."
+                     "\nIf the latest message is a clear yes to this change, call confirm_schedule. "
+                     "If they already said no, don't ask again. "
+                     "Otherwise, show the new times and ask if they want to reschedule.")
+
+
+### 7. Other messages sent to the model
+
+
+FALSE_CLAIM_PROMPT = ("SYSTEM CHECK, not written by the student: your answer says something was saved or deleted, "
+                      "but nothing was. If you haven't called the tool for their request, call it now. Then write "
+                      "your answer to the student again, without mentioning or replying to this check.")
+
+FILE_SUMMARY_PROMPT = "Summarize this file in 3 sentences."
+
+CV_CHECK_PROMPT = "Is this file a CV? If it is, extract it."

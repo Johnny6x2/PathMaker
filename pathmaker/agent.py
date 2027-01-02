@@ -199,7 +199,7 @@ class Agent:
 
     def save_file(self, file):  # saves the file and returns a summary of it
         store.save_file(self.user_id, self.conversation_id, file)
-        return llm.ask("Summarize this file in 3 sentences.", file=file)
+        return llm.ask(prompts.FILE_SUMMARY_PROMPT, file=file)
 
     def search_files(self, question: str) -> dict:
         """Read the student's uploaded files again to answer a question the summaries don't cover."""
@@ -247,40 +247,29 @@ class Agent:
 
         system = (f"{prompts.SYSTEM_PROMPT}\nStudent profile: {self.profile.model_dump_json()}\n"
                   f"Student CV: {self.cv.model_dump_json() if self.cv else 'not uploaded'}")
+        
         cv_asked = self.new_cv is not None and self._cv_key() in self.student_tools.asked
         if cv_asked:
-            system += ("\nThe student was shown the details read from their CV and asked if they are right. If they clearly say yes, "
-                       "call save_cv(confirmed=True). If they want to change something, call correct_cv. If they say no, call reject with kind cv.")
+            system += prompts.CV_ASKED_PROMPT
         elif self.show_cv:
-            system += ("\nThe student just uploaded a CV. The details read from it are shown right after your answer, with the question if they are right. "
-                       "Don't list them, don't ask if they are right, don't ask for the CV and don't say it was saved.")
+            system += prompts.CV_UPLOADED_PROMPT
         if ("availability",) in self.student_tools.asked:
-            system += (f"\nYou asked whether to change their availability to {self.student_tools.asked[('availability',)]}. "
-                       "If they say yes, call confirm_availability.")
+            system += prompts.AVAILABILITY_ASKED_PROMPT.format(self.student_tools.asked[("availability",)])
         if question:
-            system += ("\nThe new availability is NOT saved yet. Never say it was saved or updated. "
-                       "The app asks the yes/no question itself, so don't ask it, and don't ask for other missing information. "
-                       "Handle everything else in the message now; scheduling that needs the new times waits for the yes.")
+            system += prompts.AVAILABILITY_NOT_SAVED_PROMPT
         if ("schedule",) in self.student_tools.asked:
-            system += (f"\nYou proposed this schedule: {self.student_tools.asked[('schedule',)]}. "
-                       "If they say yes, call confirm_schedule before any other schedule change.")
+            system += prompts.SCHEDULE_ASKED_PROMPT.format(self.student_tools.asked[("schedule",)])
 
         if ("steps",) in self.student_tools.asked:
-            system += (f"\nYou proposed this next steps list: {self.student_tools.asked[('steps',)]}. "
-                       "If they say yes, call confirm_next_steps.")
-            
+            system += prompts.STEPS_ASKED_PROMPT.format(self.student_tools.asked[("steps",)])
+
         waiting_questions = {k[1]: v for k, v in self.student_tools.asked.items() if k[0] == "questions"}
         if waiting_questions:
-            system += (f"\nYou proposed these questions: {waiting_questions}. "
-                       "If they say yes, call confirm_questions.")
-            
+            system += prompts.QUESTIONS_ASKED_PROMPT.format(waiting_questions)
+
         proposal = self.student_tools.adjust_schedule()
         if "needs_confirmation" in proposal:
-            system += (f"\nSome saved visits are outside the student's availability. Nothing has changed yet."
-                       f"\nProposed schedule: {proposal['new']}. Visits that don't fit: {proposal['removed']}."
-                       "\nIf the latest message is a clear yes to this change, call confirm_schedule. "
-                       "If they already said no, don't ask again. "
-                       "Otherwise, show the new times and ask if they want to reschedule.")
+            system += prompts.RESCHEDULE_PROMPT.format(proposal["new"], proposal["removed"])
 
         chat = llm.start_chat(system=system, tools=self.tools, messages=self.messages)
 
@@ -323,9 +312,8 @@ class Agent:
 
         text = honest(response.text or "")  # gemini sometimes answers with no text at all
         if false_claim(text):
-            response = llm.send(chat, "SYSTEM CHECK, not written by the student: your answer says something was saved or deleted, "
-                                      "but nothing was. If you haven't called the tool for their request, call it now. Then write "
-                                      "your answer to the student again, without mentioning or replying to this check.")
+            response = llm.send(chat, prompts.FALSE_CLAIM_PROMPT)
+
             text = honest(response.text or "")
         if false_deletion(text):
             text = "Nothing has been deleted yet."

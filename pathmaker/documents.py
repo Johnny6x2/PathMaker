@@ -6,7 +6,7 @@ from pathmaker import llm, prompts, schemas
 def read_cv(file):
     """Sends the file to Gemini. Returns a StudentCV, or None if it is not a CV or nothing could be read from it."""
     # file = (data, mime_type)
-    check = llm.ask("Is this file a CV? If it is, extract it.", system=prompts.CV_EXTRACTION_PROMPT, schema=schemas.FileCheck, file=file)
+    check = llm.ask(prompts.CV_CHECK_PROMPT, system=prompts.CV_EXTRACTION_PROMPT, schema=schemas.FileCheck, file=file)
     if not (check and check.is_cv and check.cv) or check.cv == schemas.StudentCV():
         return None
     return check.cv

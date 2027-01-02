@@ -91,3 +91,50 @@ The student has one list of next steps, with up to 20 items. The tools that add,
 ## Personal data
 
 **delete_my_data** deletes the student's profile, CV, schedule, feedback, next steps and questions. The app first lists what will be deleted and waits for a yes. Past chats and uploaded files stay.
+
+## Reference
+Common failure: most tools return {"error": "This is not available right now."} on an exception.
+
+| Tool (parameters) | Returns | Specific failures |
+|---|---|---|
+| match_companies(field_of_study="", interests=[]) | matches (max 3) | no match; data unavailable |
+| get_company_info(name) | company record | not found; data unavailable |
+| list_companies() | companies | data unavailable |
+| search_web(query) | answer | search unavailable |
+| get_schedule() | schedule | common |
+| build_schedule(companies) | proposal, did_not_fit | unknown company; nothing fits |
+| add_to_schedule(company, start="", replace=False) | proposal | no availability; unknown company; bad or busy time |
+| remove_from_schedule(company) | proposal | not in schedule |
+| adjust_schedule() | proposal, affected, removed | common |
+| reorder_schedule(companies) | proposal | company not scheduled |
+| swap_visits(first, second) | proposal | company not scheduled |
+| confirm_schedule() | saved_schedule | nothing waiting |
+| confirm_availability() | saved_availability, saved_schedule | nothing waiting |
+| reject(kind, company="") | dropped | nothing matching is waiting |
+| generate_questions(company) | questions | unknown company |
+| get_questions(company="") | questions | unknown company |
+| add_questions(company, texts, position=0, more=False) | proposal | unknown company; already has questions; limit 20 |
+| update_question(company, question_id, text="", answer="", status="") | proposal | bad number or status |
+| delete_questions(company, question_ids) | proposal | bad numbers |
+| confirm_questions(company="") | saved | nothing waiting |
+| suggest_next_step(company, feedback) | steps | unknown company |
+| suggest_steps(texts) | proposal | common |
+| get_next_steps() | next_steps | common |
+| add_next_steps(texts, position=0) | proposal | limit 20 |
+| update_next_step(step_id, text="", status="") | proposal | bad id or status |
+| delete_next_steps(step_ids) | proposal | bad ids |
+| reorder_next_steps(step_ids) | proposal | ids incomplete |
+| confirm_next_steps() | saved_next_steps | nothing waiting |
+| save_feedback(company, feedback, warning="", confirmed=False) | waiting_for_yes or saved | unknown company |
+| get_feedback() | feedback | common |
+| delete_feedback(company, confirmed=False) | confirmation or deleted | no feedback |
+| correct_cv(correction) | confirmation | no CV; correction failed |
+| save_cv(confirmed=False) | confirmation or saved | nothing waiting |
+| search_files(question) | answers | "This tool is not available right now." |
+| delete_my_data(confirmed=False) | confirmation or deleted | common |
+
+## Confirmation and repeating
+
+**Asks first:** changes to the schedule, availability, questions, next steps, feedback, CV and deletion of saved data wait for a "yes".
+
+**Safe to repeat:** reading and generating tools change nothing. Tools that only propose a change save nothing until it is confirmed.

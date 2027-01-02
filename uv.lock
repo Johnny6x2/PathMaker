@@ -1044,19 +1044,19 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "authlib", specifier = ">=1.3.2" },
+    { name = "authlib", specifier = "==1.10.0" },
     { name = "google-genai", specifier = "==3.3.0" },
-    { name = "langfuse", specifier = ">=5.3.0" },
-    { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "pymongo", specifier = ">=4.10" },
-    { name = "python-dotenv", specifier = ">=1.2.4" },
-    { name = "streamlit", specifier = ">=1.68.0" },
+    { name = "langfuse", specifier = "==5.3.0" },
+    { name = "pydantic", specifier = "==2.14.4" },
+    { name = "pymongo", specifier = "==4.20.3" },
+    { name = "python-dotenv", specifier = "==1.2.4" },
+    { name = "streamlit", specifier = "==1.68.0" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "pytest", specifier = ">=9.2.0" },
-    { name = "ruff", specifier = ">=0.17.6" },
+    { name = "pytest", specifier = "==9.2.0" },
+    { name = "ruff", specifier = "==0.17.6" },
 ]
 
 [[package]]

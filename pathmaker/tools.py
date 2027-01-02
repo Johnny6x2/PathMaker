@@ -438,7 +438,10 @@ class StudentTools:
         if found is None:
             return {"error": f"Company '{company}' not found."}
         result = llm.ask(self._context(found), system=prompts.QUESTIONS_PROMPT, schema=schemas.Questions)
-        return result.model_dump()
+        asked_for = re.search(r"quest|pergunt", self.message, re.I)
+        if not asked_for or self._questions(found["name"]):
+            return result.model_dump()
+        return self.add_questions(found["name"], result.questions)
 
         # --- Questions and answers ---
 
@@ -611,7 +614,10 @@ class StudentTools:
         steps = self._steps()
         if len(steps) + len(texts) > 20:
             return {"error": f"The limit is 20 next steps and there are {len(steps)}. Nothing was added."}
-        added = [{"id": 0, "text": t, "done": False} for t in texts]
+        seen = {s["text"].lower() for s in steps}
+        added = [{"id": 0, "text": t, "done": False} for t in texts if t.lower() not in seen]
+        if not added:
+            return {"note": "These steps are already in the list.", "next_steps": steps}
         index = self._index(steps, position)
         return self._propose_steps(steps[:index] + added + steps[index:])
 
@@ -700,33 +706,4 @@ def search_web(query: str) -> dict:
 
 # ----------------------------------------- Tools --------------------------------------------
 
-# Every tool is explained in docs/TOOLS.md. (asks) = only saves after the student says yes
-
-# Companies
-# 1.  match_companies(field_of_study, interests)          -> the 3 companies that fit best (read-only)
-# 2.  get_company_info(name)                              -> details of one company (read-only)
-# 3.  list_companies()                                    -> every company and its roles (read-only)
-
-# Schedule
-# 4.  get_schedule()                                      -> shows the saved schedule (read-only)
-# 5.  build_schedule(companies, confirmed)                -> builds a whole new schedule (writes, asks)
-# 6.  add_to_schedule(company, start, replace, confirmed) -> adds or moves one visit (writes, asks)
-# 7.  remove_from_schedule(company, confirmed)            -> removes one visit (deletes, asks)
-# 8.  adjust_schedule(confirmed)                          -> fixes the schedule when the free time changes (writes, asks)
-
-# Visits and feedback
-# 9.  generate_questions(company)                         -> questions to ask at the stand (read-only)
-# 10. suggest_next_step(company, feedback)                -> email / LinkedIn / Open Day / apply (read-only)
-# 11. save_feedback(company, feedback, confirmed)         -> saves the student's opinion (writes, asks)
-# 12. get_feedback()                                      -> shows the saved feedback (read-only)
-# 13. delete_feedback(company, confirmed)                 -> deletes the feedback about one company (deletes, asks)
-
-# Additional
-# 14. search_web(query)                                   -> searches Google (read-only)
-
-# In agent.py
-# 15. search_files(question)                              -> reads the uploaded files again (read-only)
-# 16. correct_cv(correction)                              -> corrects the CV details and shows them again (saves nothing)
-# 17. save_cv(confirmed)                                  -> saves the CV details (writes, asks)
-
-# LEFT OUT: sending interest counts to companies (matching stays on the student's side), push notifications.
+# Every tool is explained in docs/TOOLS.md.

@@ -15,7 +15,7 @@ Every page shows a banner above the chat saying that the user is talking to an A
 | Data | Where it comes from | Where it is stored |
 | --- | --- | --- |
 | Anonymous user id | Google sign-in (the `sub` identifier) | MongoDB Atlas, as the key of every record |
-| Profile: field of study, interests, companies of interest, availability, goals | Extracted by the model from what the student writes | MongoDB Atlas, user record |
+| Profile: name, age, field of study, interests, companies of interest, availability, goals | Extracted by the model from what the student writes | MongoDB Atlas, user record |
 | CV data: name, contacts, location, education, experience, skills, projects, languages and more | Extracted by the model from an uploaded CV | MongoDB Atlas, user record |
 | Uploaded files (PDF, images, audio) | Uploaded by the student | MongoDB Atlas, files collection |
 | Conversations: the student's messages and the assistant's answers, with a title taken from the first message | The chat | MongoDB Atlas, conversations collection |

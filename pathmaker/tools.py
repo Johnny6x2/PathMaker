@@ -438,7 +438,10 @@ class StudentTools:
         if found is None:
             return {"error": f"Company '{company}' not found."}
         result = llm.ask(self._context(found), system=prompts.QUESTIONS_PROMPT, schema=schemas.Questions)
-        return result.model_dump()
+        asked_for = re.search(r"quest|pergunt", self.message, re.I)
+        if not asked_for or self._questions(found["name"]):
+            return result.model_dump()
+        return self.add_questions(found["name"], result.questions)
 
         # --- Questions and answers ---
 
@@ -611,7 +614,10 @@ class StudentTools:
         steps = self._steps()
         if len(steps) + len(texts) > 20:
             return {"error": f"The limit is 20 next steps and there are {len(steps)}. Nothing was added."}
-        added = [{"id": 0, "text": t, "done": False} for t in texts]
+        seen = {s["text"].lower() for s in steps}
+        added = [{"id": 0, "text": t, "done": False} for t in texts if t.lower() not in seen]
+        if not added:
+            return {"note": "These steps are already in the list.", "next_steps": steps}
         index = self._index(steps, position)
         return self._propose_steps(steps[:index] + added + steps[index:])
 

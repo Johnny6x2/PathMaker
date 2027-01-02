@@ -60,17 +60,17 @@ def test_ask_gives_up_after_the_last_attempt(model):
     assert flaky.calls == config.MODEL_ATTEMPTS
 
 
-def test_other_errors_are_not_retried(model):
+def test_ask_tries_again_after_a_429(model):
     flaky = model([quota_used_up()])
+    assert llm.ask("hello") == "ok"
+    assert flaky.calls == 2
+
+
+def test_other_errors_are_not_retried(model):
+    flaky = model([errors.ClientError(400, {"error": {"message": "bad request"}})])
     with pytest.raises(errors.ClientError):
         llm.ask("hello")
     assert flaky.calls == 1
-
-
-def test_search_tries_again_after_a_503(model):
-    flaky = model([overloaded()])
-    assert llm.search("news") == "ok"
-    assert flaky.calls == 2
 
 
 def test_chat_message_tries_again_after_a_503():

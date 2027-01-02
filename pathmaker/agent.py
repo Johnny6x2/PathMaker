@@ -34,7 +34,7 @@ class Agent:
         self.show_cv = False  # True = this answer must end with the details of new_cv
         self.student_tools = tools.StudentTools(user_id)
         self.new_availability = None  # waiting for a yes
-        self.tools = [tools.match_companies, tools.get_company_info, tools.list_companies, tools.search_web, 
+        self.tools = [tools.match_companies, tools.get_company_info, tools.list_companies, 
                       self.search_files, self.save_cv, self.correct_cv, self.confirm_availability, self.delete_my_data,*self.student_tools.all()]           
     
     ### 1. Student Profile

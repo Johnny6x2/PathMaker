@@ -27,7 +27,6 @@ for _stream in (sys.stdout, sys.stderr):
 logging.getLogger("google_genai.models").setLevel(logging.ERROR)
 
 ROOT = Path(__file__).resolve().parent.parent  # the project folder
-DATA_FOLDER = ROOT / "data"  # where the app keeps its files (git ignores it)
 
 API_KEY = os.getenv("GOOGLE_API_KEY")
 
@@ -38,12 +37,12 @@ MONGODB_DB = os.getenv("MONGODB_DB", "pathmaker")
 # Fixed model id: Google retires models on its own schedule, and then we change it here.
 # Stronger option: gemini-3.8-flash.
 MODEL = "gemini-3.5-flash-lite"
-TEMPERATURE = 0.7
 
 # Google's model sometimes answers 503 (overloaded). A call is tried this many times in total,
 # waiting RETRY_PAUSE seconds between tries. Other errors are not retried.
 MODEL_ATTEMPTS = 3
 RETRY_PAUSE = 2
+QUOTA_PAUSE = 20
 
 # Schedule: minutes planned for each company stand.
 VISIT_MINUTES = 20

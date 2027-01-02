@@ -35,15 +35,15 @@ RELATED = {
 
 def _points(text, wanted):
     """1 if the company text has what the student wants, 0.5 if it only has a related area, 0 if nothing. Both in lower case."""
-    if wanted in text:
+    if re.search(rf"(?<!\w){re.escape(wanted)}s?(?!\w)", text):
         return 1
     subject = DEGREE.sub("", wanted)
     # "data science and marketing" are two subjects, and one of them is enough
     parts = [part.strip() for part in re.split(r"\band\b|[,&/]", subject)]
-    if any(part in text for part in parts if part):  # without "if part", an empty text would match every company
+    if any(re.search(rf"(?<!\w){re.escape(part)}s?(?!\w)", text) for part in parts if part):  # without "if part", an empty text would match every company
         return 1
     related = [area for part in parts for area in RELATED.get(part, [])]
-    return 0.5 if any(area in text for area in related) else 0
+    return 0.5 if any(re.search(rf"(?<!\w){re.escape(area)}", text) for area in related) else 0
 
 
 
@@ -688,20 +688,6 @@ class StudentTools:
         return ("Here is what I can save:\n\n" + "\n\n".join(blocks) +
                 '\n\nShould I save it? (yes/no), you can also change something if you like')
         
-
-
-# ----------------------------------------- Adicional Tools -------------------------------------------
-
-
-
-def search_web(query: str) -> dict:
-    """Search the web for recent information that the company tools don't have."""
-    try:
-        return {"answer": llm.search(query)}
-    except Exception as error:
-        print("search failed:", type(error).__name__)  # never the message
-        return {"error": "Web search is not available right now."}
-
 
 
 # ----------------------------------------- Tools --------------------------------------------

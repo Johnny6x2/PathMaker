@@ -25,9 +25,9 @@ def retry(call):
         try:
             return call()
         except errors.APIError as error:
-            if error.code != 503 or attempt == config.MODEL_ATTEMPTS - 1:
+            if error.code not in (429, 500, 503, 504) or attempt == config.MODEL_ATTEMPTS - 1:
                 raise
-            time.sleep(config.RETRY_PAUSE)
+            time.sleep(config.QUOTA_PAUSE if error.code == 429 else config.RETRY_PAUSE)
 
 
 def traced(name, sent, call):
@@ -41,20 +41,7 @@ def traced(name, sent, call):
 
 
 
-### 3. Function that calls the model to search on the internet something (query)
-
-def search(query):
-    """Web search with Google. On a 503, waits and tries the same model again."""
-    request_configuration = types.GenerateContentConfig(
-        tools=[types.Tool(google_search=types.GoogleSearch())])
-
-    response = traced("search_web", query, lambda: client.models.generate_content(
-        model=config.MODEL, contents=query, config=request_configuration))
-    return response.text
-
-
-
-### 4. Single chat, used to get stuff from the llm without a full conversation
+### 5. Single chat, used to get stuff from the llm without a full conversation
 
 def ask(text, system=None, schema=None, file=None):
     """One-shot question. With a schema, returns a validated Pydantic object."""
@@ -68,7 +55,7 @@ def ask(text, system=None, schema=None, file=None):
 
 
 
-### 5. Full chat, where the llm gets the previous messages and files always to know the previous context (memory)
+### 6. Full chat, where the llm gets the previous messages and files always to know the previous context (memory)
 
 def start_chat(system, tools, messages=None):
     """Multi-turn conversation. Old messages (if any) become the chat's memory."""
@@ -81,7 +68,7 @@ def start_chat(system, tools, messages=None):
 
 
 
-### 6. The agent loop: send the message, run the tools Gemini asks for, repeat until it answers
+### 7. The agent loop: send the message, run the tools Gemini asks for, repeat until it answers
 
 MAX_ROUNDS = 10  # so it can never go around forever
 

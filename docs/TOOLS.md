@@ -10,8 +10,6 @@ These are the tools the assistant can use during a chat. Tools that save or dele
 
 **list_companies** shows all the companies at the fair and their roles.
 
-**search_web** searches Google for things that aren't in our company data.
-
 ## Schedule
 
 **get_schedule** shows the student's saved schedule.
@@ -100,7 +98,6 @@ Common failure: most tools return {"error": "This is not available right now."} 
 | match_companies(field_of_study="", interests=[]) | matches (max 3) | no match; data unavailable |
 | get_company_info(name) | company record | not found; data unavailable |
 | list_companies() | companies | data unavailable |
-| search_web(query) | answer | search unavailable |
 | get_schedule() | schedule | common |
 | build_schedule(companies) | proposal, did_not_fit | unknown company; nothing fits |
 | add_to_schedule(company, start="", replace=False) | proposal | no availability; unknown company; bad or busy time |

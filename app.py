@@ -153,9 +153,12 @@ if message := st.chat_input("Tell me what you are looking for at the fair", subm
                         log.warning("The profile could not be updated this time: %s", type(error).__name__)
                     reply = chat["agent"].reply(message, files)
                     tracing.end_turn(turn, reply)
-            except Exception:
+            except Exception as error:
                 log.exception("The agent failed")
-                reply = "Sorry, something went wrong. Please try again in a moment."
+                if getattr(error, "code", None) == 429:
+                    reply = "Too many requests right now. Please wait a minute and try again."
+                else:
+                    reply = "Sorry, something went wrong. Please try again in a moment."
         st.markdown(reply)
     chat["shown"] += [("user", shown), ("assistant", reply)]
 

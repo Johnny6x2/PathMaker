@@ -130,7 +130,7 @@ def test_a_503_on_the_next_call_is_tried_again_without_running_the_tool_twice():
 
 
 def test_an_error_that_is_not_a_503_is_not_tried_again():
-    quota = errors.ClientError(429, {"error": {"message": "quota", "status": "RESOURCE_EXHAUSTED"}})
+    quota = errors.ClientError(400, {"error": {"message": "quota", "status": "RESOURCE_EXHAUSTED"}})
     chat = FakeChat([quota, text("never reached")])
     with pytest.raises(errors.ClientError):
         llm.send(chat, "Hi")

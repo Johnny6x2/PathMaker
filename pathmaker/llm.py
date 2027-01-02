@@ -3,6 +3,7 @@ from google.genai import types
 from pathmaker import config, tracing
 from google.genai import errors
 import time
+from pydantic import validate_call
 
 
 
@@ -91,7 +92,7 @@ def _run_tool(functions, call):
     arguments = call.args or {}
     with tracing.tool_call(call.name, arguments) as box:
         try:
-            result = functions[call.name](**arguments)
+            result = validate_call(functions[call.name])(**arguments)
         except Exception as error:
             print("tool failed:", call.name, type(error).__name__)
             result = {"error": "This tool is not available right now."}

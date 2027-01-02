@@ -186,7 +186,8 @@ class Agent:
     @tools._safe
     def delete_my_data(self, confirmed: bool = False) -> dict:
         """Delete ALL the student's saved details: profile, CV, schedule, feedback, next steps and questions. Only if they clearly ask to delete all their information, never for "delete that". Set confirmed to True only after they said yes."""
-        if not self.student_tools._approved(("delete_data",), True, confirmed):
+        said_yes = bool(re.fullmatch(r"\s*(yes|y|sim)(,? (please|delete (it|everything|all)))?[\s.!]*", self.student_tools.message, re.I))
+        if not self.student_tools._approved(("delete_data",), True, confirmed and said_yes):
             return {"needs_confirmation": "Not deleted yet. The app lists what will be deleted after your answer. "
                                           "Don't list it yourself."}
         store.clear_user(self.user_id)

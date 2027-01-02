@@ -226,6 +226,7 @@ def test_delete_everything_lists_and_removes_the_steps_and_questions(world, the_
     cleared = []
     monkeypatch.setattr(store, "clear_user", lambda user_id: cleared.append(user_id))
     the_agent.student_tools.new_message()
+    the_agent.student_tools.message = "yes"
     assert the_agent.delete_my_data(confirmed=True)["deleted"] == "profile, CV, schedule, feedback, next steps and questions"
     assert cleared == ["ana"]
 

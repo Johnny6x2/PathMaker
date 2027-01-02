@@ -8,7 +8,7 @@ PathMaker is an AI assistant for students at a career fair. A student signs in w
 
 ## AI disclosure
 
-Every page shows a banner above the chat saying that the user is talking to an AI assistant and that its answers can be wrong, as Article 50 of the EU AI Act requires. A second line says the application is a demo and asks users to enter fictional data only and not to enter real personal information. The banner is part of the interface layer and is shown on every run.
+Every page shows a banner above the chat saying that the user is talking to an AI assistant and that its answers can be wrong, as Article 50 of the EU AI Act requires. A second line says the application is a demo, asks users to enter fictional data only and not to enter real personal information, and says that attached files are sent to Google Gemini and stored. The banner is part of the interface layer and is shown on every run.
 
 ## Personal data we handle
 

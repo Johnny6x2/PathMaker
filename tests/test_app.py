@@ -97,7 +97,8 @@ def test_new_conversation_clears_the_chat(app):
     app.chat_input[0].set_value("Hi").run()
     assert len(app.chat_message) == 2
     next(b for b in app.sidebar.button if b.label == "New conversation").click().run()
-    assert len(app.chat_message) == 0
+    assert [m.name for m in app.chat_message] == ["assistant"]  #only the welcome message is left
+    assert "match you with companies" in app.chat_message[0].markdown[0].value
 
 
 def test_failed_profile_update_does_not_lose_the_answer(app, broken_profile):
@@ -112,3 +113,37 @@ def test_opening_the_app_marks_the_user_active_only_once(app, marked_active):
     app.run()
     app.chat_input[0].set_value("Hi").run()
     assert marked_active == ["google-sub-1"]
+
+
+def test_an_empty_chat_starts_with_a_welcome_message_and_examples(app):
+    app.run()
+    assert not app.exception
+    assert [m.name for m in app.chat_message] == ["assistant"]
+    welcome = app.chat_message[0].markdown[0].value
+    assert "match you with companies" in welcome and "Which companies fit me?" in welcome
+
+
+def test_the_welcome_message_goes_away_when_the_student_writes(app):
+    app.run()
+    app.chat_input[0].set_value("Hi").run()
+    assert [m.name for m in app.chat_message] == ["user", "assistant"]
+    assert "match you with companies" not in app.chat_message[1].markdown[0].value
+
+
+def test_the_page_has_a_tagline_under_the_title(app):
+    app.run()
+    assert any("AI guide to the career fair" in caption.value for caption in app.caption)
+
+
+def test_the_sign_in_page_says_what_the_assistant_does_and_keeps_the_30_day_notice(app, monkeypatch):
+    monkeypatch.setattr(st, "user", SIGNED_OUT)
+    app.run()
+    assert any("Plans your visits" in markdown.value for markdown in app.markdown)
+    assert any("30 days without activity" in caption.value for caption in app.caption)
+    assert app.button[0].proto.type == "primary"
+
+
+def test_the_sidebar_points_to_deleting_everything_in_the_chat(app):
+    app.run()
+    assert any("delete everything" in caption.value for caption in app.sidebar.caption)
+    assert "Your data" in [subheader.value for subheader in app.sidebar.subheader]

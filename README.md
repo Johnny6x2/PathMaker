@@ -1,3 +1,52 @@
+# PathMaker
+
+PathMaker is an AI assistant for students at the NOVA IMS career fair. A fair has many companies and little time, and it is hard to know which stands are worth a visit. The student describes what they are looking for and can upload a CV. PathMaker suggests the companies that fit, plans the visits around the student's free time and prepares questions for each stand.
+
+**Live app:** https://pathmaker.streamlit.app
+
+This is a university project (Capstone Project, NOVA IMS, 2026/27). The companies are fictional. Please use fictional data and do not enter real personal information.
+
+## What it does
+
+- **Reads a CV** (PDF or image), shows what it found and saves it only after the student says it is right.
+- **Suggests companies** that match the student's field of study and interests.
+- **Plans the visits** in 20-minute slots inside the student's free time, and moves them when that time changes.
+- **Prepares questions** to ask at each stand, and keeps the answers.
+- **Saves feedback** about the companies visited and suggests next steps, such as an email or an application.
+- **Asks before it changes anything important.** Schedule, availability, CV and feedback changes wait for a yes, and so does deleting data.
+- **Remembers past conversations.** The student can reopen or delete a chat, or delete the whole account.
+
+A first conversation to try, one message at a time:
+
+1. "I study Data Science, I like machine learning and I'm free from 10:00 to 12:00."
+2. "yes" (this saves the availability)
+3. "Which companies fit me?"
+4. "Schedule a visit to the first two."
+
+## How it works
+
+One message goes through the modules like this:
+
+1. `app.py` shows the page, checks the Google sign-in and passes the message and any files to the agent.
+2. `agent.py` asks the model to update the student's profile. The answer follows a fixed structure from `schemas.py`.
+3. If a file was uploaded, `documents.py` checks whether it is a CV and extracts its details.
+4. `agent.py` sends the message to Gemini through `llm.py`, with the instructions from `prompts.py`, the profile and the list of tools.
+5. When the model asks for a tool, `llm.py` runs it and sends back the result, until the model writes an answer.
+6. The tools in `tools.py` read and save data only through `store.py`, which talks to MongoDB.
+7. The app shows the answer and saves the conversation. `tracing.py` records the steps.
+
+The reasons behind this design are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the tools are described in [docs/TOOLS.md](docs/TOOLS.md).
+
+## Setup
+
+You need:
+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), which also installs Python 3.12 if you don't have it
+- a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey) (the free tier is enough)
+- a [MongoDB Atlas](https://www.mongodb.com/atlas) database (the free cluster is enough)
+- a Google Cloud project, for the sign-in
+
+### 1. Get the code
 ```bash
 git clone https://github.com/Johnny6x2/PathMaker.git
 cd PathMaker

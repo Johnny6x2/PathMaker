@@ -12,6 +12,8 @@ def clean_time(time):
 def merge_windows(windows):
     for w in windows:
         w.start, w.end = clean_time(w.start), clean_time(w.end)
+        if not ("00:00" <= w.start < w.end <= "24:00" and w.start[3:] < "60" and w.end[3:] < "60"):
+            raise ValueError("not a real time window")
     merged = []
     for w in sorted(windows, key=lambda w: w.start):
         if merged and w.start <= merged[-1].end:  # overlaps or touches the previous one

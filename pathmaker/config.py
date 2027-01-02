@@ -38,11 +38,12 @@ MONGODB_DB = os.getenv("MONGODB_DB", "pathmaker")
 # Stronger option: gemini-3.8-flash.
 MODEL = "gemini-3.5-flash-lite"
 
-# Google's model sometimes answers 503 (overloaded). A call is tried this many times in total,
-# waiting RETRY_PAUSE seconds between tries. Other errors are not retried.
+# Google's model is sometimes overloaded (500, 503 or 504). A call is tried this many times in total,
+# waiting RETRY_PAUSE seconds between tries.
 MODEL_ATTEMPTS = 3
 RETRY_PAUSE = 2
-QUOTA_PAUSE = 20
+QUOTA_ATTEMPTS = 3  # tries in total after a 429 (limit reached)
+QUOTA_PAUSE = 10  # seconds between those tries
 MAX_CHARS = 2000
 MAX_FILES = 3
 

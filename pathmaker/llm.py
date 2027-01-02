@@ -21,16 +21,16 @@ def files_and_text(text, files):
 ### 2. Retry: Google's model is sometimes overloaded (503), so the same call is tried again
 
 def retry(call):
-    """Runs call(). On a 503 it waits and tries again, up to config.MODEL_ATTEMPTS times in total. Any other error is raised at once."""
-    for attempt in range(config.MODEL_ATTEMPTS):
+    """Runs call(). If Gemini is overloaded (500, 503, 504) it tries up to config.MODEL_ATTEMPTS times in total, and on a 429 (limit reached) up to config.QUOTA_ATTEMPTS."""
+    for attempt in range(max(config.MODEL_ATTEMPTS, config.QUOTA_ATTEMPTS)):
         try:
             return call()
         except errors.APIError as error:
-            if error.code not in (429, 500, 503, 504) or attempt == config.MODEL_ATTEMPTS - 1:
+            attempts = config.QUOTA_ATTEMPTS if error.code == 429 else config.MODEL_ATTEMPTS
+            if error.code not in (429, 500, 503, 504) or attempt >= attempts - 1:
                 raise
             time.sleep(config.QUOTA_PAUSE if error.code == 429 else config.RETRY_PAUSE)
-
-
+            
 def traced(name, sent, call):
     """Same as retry, but each try is one box in the trace, so a 503 that was tried again shows up in red."""
     def once():

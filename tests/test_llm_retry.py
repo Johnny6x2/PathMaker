@@ -86,3 +86,9 @@ def test_chat_message_gives_up_after_the_last_attempt():
     with pytest.raises(errors.ServerError):
         llm.send(chat, "hello")
     assert flaky.calls == config.MODEL_ATTEMPTS
+
+def test_a_used_up_limit_gives_up_after_the_last_attempt(model):
+    flaky = model([quota_used_up()] * config.QUOTA_ATTEMPTS)
+    with pytest.raises(errors.ClientError):
+        llm.ask("hello")
+    assert flaky.calls == config.QUOTA_ATTEMPTS

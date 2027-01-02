@@ -1,8 +1,12 @@
-from pathmaker import documents, llm, prompts, schemas, store, tools
+from pathmaker import documents, llm, prompts, schemas, store, tools, tracing
+import logging
 import re
 from difflib import get_close_matches
 from datetime import date
 
+log = logging.getLogger(__name__)
+
+NOTHING_HEARD = "I couldn't hear anything in that recording. Please try again or type your message."
 
 def clean_time(time):
     """Turns "9", "9h", "9h30" or "9:00" into HH:MM."""
@@ -223,6 +227,27 @@ class Agent:
 
     ### 3. Conversation
   
+    def handle(self, message, files=(), voice=None, on_message=None):
+        """One message from the student, from start to answer. This is the only method the interface calls to get an answer.
+        on_message receives the final text of the message, so the page can show what was understood from a recording."""
+        with tracing.agent_turn(message, self.conversation_id) as turn:
+            message = message or (prompts.FILES_ONLY_MESSAGE if files else "")
+            if voice:  # the recording becomes text, so it is handled like a typed message
+                message = f"{message} {self.transcribe(voice)}".strip()
+            if on_message:
+                on_message(message)
+            if message:
+                try:
+                    self.update_profile(message)
+                except Exception as error:
+                    # the profile only helps the next answers, so if it fails this answer must still arrive
+                    log.warning("The profile could not be updated this time: %s", type(error).__name__)
+                answer = self.reply(message, files)
+            else:
+                answer, self.outcome = NOTHING_HEARD, "answer"
+            tracing.end_turn(turn, answer, self.outcome)
+        return answer
+
     def reply(self, user_message, files=()):
         self.student_tools.new_message()
         previous = next((m["text"] for m in reversed(self.messages) if m["role"] == "user"), "")

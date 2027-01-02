@@ -140,33 +140,23 @@ if message := st.chat_input("Tell me what you are looking for at the fair", max_
     attached = list(message.files)[:config.MAX_FILES]
     files = [(a.getvalue(), a.type.replace("x-wav", "wav")) for a in attached]
     voice = (message.audio.getvalue(), message.audio.type.replace("x-wav", "wav")) if message.audio else None
-    message = message.text or ("Look at these files." if files else "")
+    text = message.text or ""
+    names = "".join(f"\n\n📎 {a.name}" for a in attached)
+    shown = (text or ("🎤 Voice message" if voice else "")) + names
     welcome.empty()
     with st.chat_message("user"):
-        names = "".join(f"\n\n📎 {a.name}" for a in attached)
-        shown = (message or "🎤 Voice message") + names
         bubble = st.empty()
         bubble.markdown(shown)
+
+    def show_message(final_text):  #what the student said, after a recording becomes text
+        global shown
+        shown = (final_text or "🎤 Voice message") + names
+        bubble.markdown(shown)
+
     with st.chat_message("assistant", avatar = ASSISTANT_AVATAR):
         with st.spinner("Thinking..."):
             try:
-                with tracing.agent_turn(message, chat["agent"].conversation_id) as turn:
-                    if voice:  #the recording becomes text, and the student sees what was understood
-                        message = f"{message} {chat['agent'].transcribe(voice)}".strip()
-                        shown = (message or "🎤 Voice message") + names
-                        bubble.markdown(shown)
-                    if message:
-                        try:
-                            chat["agent"].update_profile(message)
-                        except Exception as error:
-                            #The profile only helps the next answers, so if it fails this answer must still arrive
-                            log.warning("The profile could not be updated this time: %s", type(error).__name__)
-                        reply = chat["agent"].reply(message, files)
-                        outcome = chat["agent"].outcome
-                    else:
-                        reply = "I couldn't hear anything in that recording. Please try again or type your message."
-                        outcome = "answer"
-                    tracing.end_turn(turn, reply, outcome)
+                reply = chat["agent"].handle(text, files, voice, on_message = show_message)
             except Exception as error:
                 log.exception("The agent failed")
                 if getattr(error, "code", None) == 429:

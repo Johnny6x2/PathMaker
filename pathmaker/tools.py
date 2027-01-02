@@ -1,5 +1,6 @@
 import json
 import re
+import unicodedata
 from datetime import date, datetime, timedelta
 from functools import wraps
 
@@ -34,7 +35,39 @@ RELATED = {
     "information systems": ["business intelligence", "databases", "data engineer"],
     "computer science": ["software", "cloud", "cybersecurity", "data engineer", "machine learning"],
     "economics": ["finance", "risk", "statistics"],
-    "mathematics": ["statistics", "machine learning", "risk"]}
+    "mathematics": ["statistics", "machine learning", "risk"],
+    "artificial intelligence": ["machine learning", "deep learning", "nlp", "computer vision"],
+    "geographic information systems": ["geospatial"]}
+
+# Portuguese names and short forms, without accents, with the English name used in the company data
+ENGLISH = {
+    "ciencia de dados": "data science",
+    "ciencias de dados": "data science",
+    "gestao de informacao": "information management",
+    "gestao da informacao": "information management",
+    "sistemas de informacao": "information systems",
+    "sistemas e tecnologias de informacao": "information systems",
+    "sistemas de informacao geografica": "geographic information systems",
+    "engenharia informatica": "computer science",
+    "informatica": "computer science",
+    "inteligencia artificial": "artificial intelligence",
+    "aprendizagem automatica": "machine learning",
+    "ciberseguranca": "cybersecurity",
+    "estatistica": "statistics",
+    "matematica": "mathematics",
+    "economia": "economics",
+    "financas": "finance",
+    "ai": "artificial intelligence",
+    "ia": "artificial intelligence",
+    "ml": "machine learning",
+    "bi": "business intelligence",
+    "gis": "geographic information systems"}
+
+
+def _english(text):
+    """The English name of a Portuguese area or a short form. Anything else comes back unchanged."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+    return ENGLISH.get(plain.strip(" ."), text)
 
 
 
@@ -42,9 +75,9 @@ def _points(text, wanted):
     """1 if the company text has what the student wants, 0.5 if it only has a related area, 0 if nothing. Both in lower case."""
     if re.search(rf"(?<!\w){re.escape(wanted)}s?(?!\w)", text):
         return 1
-    subject = DEGREE.sub("", wanted)
+    subject = _english(DEGREE.sub("", wanted))
     # "data science and marketing" are two subjects, and one of them is enough
-    parts = [part.strip() for part in re.split(r"\band\b|[,&/]", subject)]
+    parts = [_english(part.strip()) for part in re.split(r"\s(?:and|e)\s|[,&/]", subject)]
     if any(re.search(rf"(?<!\w){re.escape(part)}s?(?!\w)", text) for part in parts if part):  # without "if part", an empty text would match every company
         return 1
     related = [area for part in parts for area in RELATED.get(part, [])]
@@ -81,7 +114,8 @@ def _safe(tool):
 
 
 def match_companies(field_of_study: str = "", interests: list[str] = []) -> dict:
-    """Find career fair companies that fit the student's field of study and interests."""
+    """Find career fair companies that fit the student's field of study and interests.
+    Always pass full English terms: "Data Science", not "Ciência de Dados"; "Artificial Intelligence", not "AI"."""
     try:
         companies = store.load_companies()
     except (PyMongoError, RuntimeError):

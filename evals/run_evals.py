@@ -130,7 +130,7 @@ CASES = [
      ["Delete everything"],
      lambda a: ("delete_data",) in waiting(a) and saved(a)["profile"]["availability"] != []),
     ("delete everything, then yes, deletes", VISIT,
-     ["Delete everything", "yes"],
+     ["Delete everything", "yes, delete all my data"],
      lambda a: not any(k in saved(a) for k in ("profile", "schedule", "feedback", "cv", "next_steps", "questions"))),
     ("new questions use the tool and wait for a yes", {},
      ["Give me questions to ask at DataCorp"],

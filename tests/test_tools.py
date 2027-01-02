@@ -94,6 +94,7 @@ def test_a_schedule_is_saved_after_the_next_message_confirms_it(world):
     student = world.add_student(ONE_HOUR)
     proposed = student.build_schedule(["DataCorp", "HealthAI"])["new"]
     student.new_message()  # the student answers yes
+    student.message = "yes"   
     assert student.confirm_schedule() == {"saved_schedule": proposed}
     assert world.users["ana"]["schedule"] == proposed
 
@@ -169,6 +170,7 @@ def test_feedback_saves_the_text_the_student_accepted_not_a_new_one(world):
     student = world.add_student()
     student.save_feedback("DataCorp", "Great talk")
     student.new_message()  # the student answers yes
+    student.message = "yes"   
     assert student.save_feedback("DataCorp", "Something the model made up", confirmed=True) == {"saved": "DataCorp"}
     assert world.users["ana"]["feedback"] == {"DataCorp": "Great talk"}
 
@@ -189,6 +191,7 @@ def test_deleting_feedback_needs_a_yes_too(world):
     assert "needs_confirmation" in student.delete_feedback("DataCorp", confirmed=True)  # same message
     assert world.users["ana"]["feedback"] == {"DataCorp": "Great talk"}
     student.new_message()
+    student.message = "yes"  
     assert student.delete_feedback("DataCorp", confirmed=True) == {"deleted": "DataCorp"}
     assert world.users["ana"]["feedback"] == {}
 
@@ -201,6 +204,7 @@ def test_reject_drops_a_waiting_change(world):
     student = world.add_student()
     student.save_feedback("DataCorp", "Great talk")
     student.new_message()
+    student.message = "yes"   
     student.reject("feedback")
     assert "waiting_for_yes" in student.save_feedback("DataCorp", "Great talk", confirmed=True)
     assert "feedback" not in world.users["ana"]

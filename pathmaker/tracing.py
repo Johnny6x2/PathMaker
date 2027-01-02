@@ -48,10 +48,11 @@ def agent_turn(message, conversation_id):
         raise failure  # only after the box is closed, or Langfuse would record the whole error message
 
 
-def end_turn(turn, reply):
-    """The student got an answer."""
-    turn.update(output=_content(reply), metadata={"outcome": "answer"})
-
+def end_turn(turn, reply, outcome="answer"):
+    """How the message ended. Anything but "answer" (round_cap or no_answer) is marked as an error."""
+    failed = outcome != "answer"
+    turn.update(output=_content(reply), metadata={"outcome": outcome},
+                level="ERROR" if failed else None, status_message=outcome if failed else None)
 
 @contextlib.contextmanager
 def model_call(name, model, sent):
@@ -72,8 +73,10 @@ def model_result(box, response):
     usage = getattr(response, "usage_metadata", None)
     tokens = {}
     if usage:
+        cached = getattr(usage, "cached_content_token_count", None) or 0  # cheaper, so Langfuse prices it apart
         tokens = {
-            "input": (usage.prompt_token_count or 0) + (usage.tool_use_prompt_token_count or 0),
+            "input": (usage.prompt_token_count or 0) - cached + (usage.tool_use_prompt_token_count or 0),
+            "input_cached_tokens": cached,
             "output": (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
         }
     calls = [call.name for call in getattr(response, "function_calls", None) or []]

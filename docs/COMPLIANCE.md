@@ -18,6 +18,7 @@ Every page shows a banner above the chat saying that the user is talking to an A
 | Profile: name, age, field of study, interests, companies of interest, availability, goals | Extracted by the model from what the student writes | MongoDB Atlas, user record |
 | CV data: name, contacts, location, education, experience, skills, projects, languages and more | Extracted by the model from an uploaded CV | MongoDB Atlas, user record |
 | Uploaded files (PDF, images, audio) | Uploaded by the student | MongoDB Atlas, files collection |
+| Voice messages recorded in the chat | Recorded by the student | The recording is sent to Gemini and not stored. Only its text is kept, in the conversation |
 | Conversations: the student's messages and the assistant's answers, with a title taken from the first message | The chat | MongoDB Atlas, conversations collection |
 | Schedule, feedback, next steps, and questions and answers for companies | Written by the student in the chat and saved by the assistant on request | MongoDB Atlas, user record |
 
@@ -31,7 +32,7 @@ The data is used only to match companies, plan the student's visits and answer t
 
 - **Delete a chat:** the conversation and the files attached to it are removed.
 - **Delete the account:** the user record (profile and CV), all files and all conversations are removed. The student confirms with a Yes or Cancel click first.
-- **Delete your data in the chat:** the student can write "delete everything" to the assistant. The app shows what will be deleted (profile, CV, schedule, feedback, next steps and questions) and waits for the student to answer yes. Conversations and uploaded files are not deleted this way: they go when the student deletes the chat or the account, or after 30 days without use.
+- **Delete your data in the chat:** the student can write "delete everything" to the assistant. The app shows what will be deleted (profile, CV, schedule, feedback, next steps and questions) and deletes only if the next message is "yes, delete all my data". Conversations and uploaded files are not deleted this way: they go when the student deletes the chat or the account, or after 30 days without use.
 - **Automatic expiry:** data is deleted 30 days after the student's last use, through a MongoDB TTL index on a `last_active` date, set on the user record (profile and CV), on every conversation and on every file. The date is refreshed when the student opens the app and whenever data is saved. MongoDB deletes expired documents in the background, about once a minute. The sign-in page states the 30 days before the student signs in. Automated tests (`tests/test_expiry.py`) check the three indexes and the date refresh and a slow test backdates an account to 31 days ago and confirms that MongoDB deletes it while another user's data stays (run on 30 December 2026: 7 passed).
 
 ## Third-party services

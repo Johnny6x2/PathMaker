@@ -82,3 +82,8 @@ def test_a_new_availability_waits_for_a_yes_and_the_old_one_is_kept(setup, monke
     answer = ana.reply("I am free from 14h to 16h")
     assert "Should I save this change? (yes/no)" in answer
     assert ana.student_tools.pending[("availability",)] == [{"start": "14:00", "end": "16:00"}]
+
+@pytest.mark.parametrize("start, end", [("25:00", "27:00"), ("10:00", "10:75"), ("16:00", "10:00")])
+def test_impossible_times_are_refused(start, end):
+    with pytest.raises(ValueError):
+        agent.merge_windows([schemas.TimeWindow(start=start, end=end)])

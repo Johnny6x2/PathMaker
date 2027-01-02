@@ -10,8 +10,6 @@ These are the tools the assistant can use during a chat. Tools that save or dele
 
 **list_companies** shows all the companies at the fair and their roles.
 
-**search_web** searches Google for things that aren't in our company data.
-
 ## Schedule
 
 **get_schedule** shows the student's saved schedule.
@@ -90,17 +88,18 @@ The student has one list of next steps, with up to 20 items. The tools that add,
 
 ## Personal data
 
-**delete_my_data** deletes the student's profile, CV, schedule, feedback, next steps and questions. The app first lists what will be deleted and waits for a yes. Past chats and uploaded files stay.
+**delete_my_data** deletes the student's profile, CV, schedule, feedback, next steps and questions. The app first lists what will be deleted and waits for "yes, delete all my data". Past chats and uploaded files stay.
 
 ## Reference
 Common failure: most tools return {"error": "This is not available right now."} on an exception.
+
+Wrong arguments or an unknown tool return an error that says what to correct. An unknown company returns an error that points to `list_companies`. The code checks that the student's message starts with a yes before a proposed change is saved. Deleting all the data needs the exact words "yes, delete all my data".
 
 | Tool (parameters) | Returns | Specific failures |
 |---|---|---|
 | match_companies(field_of_study="", interests=[]) | matches (max 3) | no match; data unavailable |
 | get_company_info(name) | company record | not found; data unavailable |
 | list_companies() | companies | data unavailable |
-| search_web(query) | answer | search unavailable |
 | get_schedule() | schedule | common |
 | build_schedule(companies) | proposal, did_not_fit | unknown company; nothing fits |
 | add_to_schedule(company, start="", replace=False) | proposal | no availability; unknown company; bad or busy time |

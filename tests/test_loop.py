@@ -130,8 +130,20 @@ def test_a_503_on_the_next_call_is_tried_again_without_running_the_tool_twice():
 
 
 def test_an_error_that_is_not_a_503_is_not_tried_again():
-    quota = errors.ClientError(429, {"error": {"message": "quota", "status": "RESOURCE_EXHAUSTED"}})
+    quota = errors.ClientError(400, {"error": {"message": "quota", "status": "RESOURCE_EXHAUSTED"}})
     chat = FakeChat([quota, text("never reached")])
     with pytest.raises(errors.ClientError):
         llm.send(chat, "Hi")
     assert len(chat.sent) == 1
+
+
+@pytest.mark.parametrize("name, arguments, expected", [
+    ("no_such_tool", {}, "add_visit"),
+    ("add_visit", {}, "company"),
+    ("add_visit", {"company": "DataCorp", "minutes": "many"}, "minutes")])
+def test_a_wrong_call_tells_the_model_what_to_fix(name, arguments, expected):
+    def add_visit(company: str, minutes: int = 20) -> dict:
+        return {"added": company}
+
+    call = types.FunctionCall(id="1", name=name, args=arguments)
+    assert expected in llm._run_tool({"add_visit": add_visit}, call).function_response.response["error"]

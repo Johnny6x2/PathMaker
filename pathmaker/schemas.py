@@ -62,6 +62,38 @@ class NextStep(BaseModel):
     reason: str = Field(description="One sentence explaining why.")
     message: str = Field(description="A short draft message for email or LinkedIn. Empty for other actions.")
 
+
+
 ### 7. Next steps schema
+
 class NextSteps(BaseModel):
     steps: list[NextStep] = Field(description="One to three next steps, in the order to do them.")
+
+
+
+### 8. Voice message
+
+class Transcript(BaseModel):
+    text: str = Field(default="", description="The exact words spoken. Empty if nobody speaks.")
+
+
+### 9. A company at the fair, filled in by an admin in the company form
+
+class Company(BaseModel):
+    name: str = Field(min_length=1)
+    field: str = Field(min_length=1)
+    roles: list[str] = Field(min_length=1)
+    keywords: list[str] = []
+    description: str = ""
+    location: str = ""
+    work_mode: str = ""
+    requirements: list[str] = []
+    languages: list[str] = []
+    paid: bool = False
+    duration_months: int | None = None
+    application_deadline: str | None = None
+    how_to_apply: str = ""
+    stand: str = ""
+    open_day: str | None = None
+    website: str = ""
+    linkedin: str = ""

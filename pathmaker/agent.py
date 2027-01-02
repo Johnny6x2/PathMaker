@@ -1,7 +1,12 @@
-from pathmaker import documents, llm, prompts, schemas, store, tools
+from pathmaker import documents, llm, prompts, schemas, store, tools, tracing
+import logging
 import re
 from difflib import get_close_matches
+from datetime import date
 
+log = logging.getLogger(__name__)
+
+NOTHING_HEARD = "I couldn't hear anything in that recording. Please try again or type your message."
 
 def clean_time(time):
     """Turns "9", "9h", "9h30" or "9:00" into HH:MM."""
@@ -12,6 +17,10 @@ def clean_time(time):
 def merge_windows(windows):
     for w in windows:
         w.start, w.end = clean_time(w.start), clean_time(w.end)
+        if len(w.start) != 5 or len(w.end) != 5:
+            raise ValueError("not a real time window")
+        if not ("00:00" <= w.start < w.end <= "24:00" and w.start[3:] < "60" and w.end[3:] < "60"):
+            raise ValueError("not a real time window")
     merged = []
     for w in sorted(windows, key=lambda w: w.start):
         if merged and w.start <= merged[-1].end:  # overlaps or touches the previous one
@@ -34,8 +43,14 @@ class Agent:
         self.show_cv = False  # True = this answer must end with the details of new_cv
         self.student_tools = tools.StudentTools(user_id)
         self.new_availability = None  # waiting for a yes
-        self.tools = [tools.match_companies, tools.get_company_info, tools.list_companies, tools.search_web, 
+        self.outcome = "answer"  # how the last message ended, for the trace
+        self.tools = [tools.match_companies, tools.get_company_info, tools.list_companies, 
                       self.search_files, self.save_cv, self.correct_cv, self.confirm_availability, self.delete_my_data,*self.student_tools.all()]           
+
+    def transcribe(self, voice):
+        """Turns a voice message into text, so it is handled like a typed one (profile, yes or no). Empty if nobody speaks."""
+        heard = llm.ask(prompts.TRANSCRIPT_PROMPT, schema=schemas.Transcript, file=voice)
+        return heard.text.strip() if heard else ""
     
     ### 1. Student Profile
 
@@ -71,6 +86,8 @@ class Agent:
         windows = asked.get(("availability",))
         if windows is None:
             return {"note": "There is no availability change waiting."}
+        if not self.student_tools.said_yes():
+            return tools.NOT_A_YES
         self.profile.availability = [schemas.TimeWindow(**w) for w in windows]
         store.save_user(self.user_id, {"profile": self.profile.model_dump()})
         new, affected = self.student_tools.reschedule(windows, self.student_tools._user().get("schedule", []))
@@ -135,7 +152,7 @@ class Agent:
         Set confirmed to True only after the student said yes."""
         if self.new_cv is None:
             return {"note": "There is no new CV waiting."}
-        if not (confirmed and self._cv_key() in self.student_tools.asked):
+        if not (confirmed and self.student_tools.said_yes() and self._cv_key() in self.student_tools.asked):
             self.show_cv = True
             return {"needs_confirmation": "Not saved yet. The details and the yes or no question are added after your answer. "
                                           "Don't list the details and don't ask if they are right."}
@@ -186,9 +203,10 @@ class Agent:
     @tools._safe
     def delete_my_data(self, confirmed: bool = False) -> dict:
         """Delete ALL the student's saved details: profile, CV, schedule, feedback, next steps and questions. Only if they clearly ask to delete all their information, never for "delete that". Set confirmed to True only after they said yes."""
-        if not self.student_tools._approved(("delete_data",), True, confirmed):
-            return {"needs_confirmation": "Not deleted yet. The app lists what will be deleted after your answer. "
-                                          "Don't list it yourself."}
+        said_yes = bool(re.fullmatch(r"\s*yes,? delete all my data[\s.!]*", self.student_tools.message, re.I))
+        if not self.student_tools._approved(("delete_data",), True, confirmed and said_yes):
+            return {"needs_confirmation": "Not deleted yet. The app lists what will be deleted and how to confirm after your answer. "
+                              "Don't list it, and don't ask yes or no."}
         store.clear_user(self.user_id)
         self.profile, self.cv, self.new_cv = schemas.StudentProfile(), None, None
         self.new_availability, self.show_cv = None, False
@@ -199,22 +217,42 @@ class Agent:
 
     def save_file(self, file):  # saves the file and returns a summary of it
         store.save_file(self.user_id, self.conversation_id, file)
-        return llm.ask(prompts.FILE_SUMMARY_PROMPT, file=file)
+        return llm.ask(prompts.FILE_SUMMARY_PROMPT, system=prompts.FILE_RULE_PROMPT, file=file)
 
     def search_files(self, question: str) -> dict:
         """Read the student's uploaded files again to answer a question the summaries don't cover."""
         saved = store.load_files(self.user_id, self.conversation_id)
-        return {"answers": [llm.ask(question, file=(f["data"], f["mime_type"])) for f in saved]}
-
+        return {"answers": [llm.ask(question, system=prompts.FILE_RULE_PROMPT, file=(f["data"], f["mime_type"])) for f in saved]}
 
 
     ### 3. Conversation
   
+    def handle(self, message, files=(), voice=None, on_message=None):
+        """One message from the student, from start to answer. This is the only method the interface calls to get an answer.
+        on_message receives the final text of the message, so the page can show what was understood from a recording."""
+        with tracing.agent_turn(message, self.conversation_id) as turn:
+            message = message or (prompts.FILES_ONLY_MESSAGE if files else "")
+            if voice:  # the recording becomes text, so it is handled like a typed message
+                message = f"{message} {self.transcribe(voice)}".strip()
+            if on_message:
+                on_message(message)
+            if message:
+                try:
+                    self.update_profile(message)
+                except Exception as error:
+                    # the profile only helps the next answers, so if it fails this answer must still arrive
+                    log.warning("The profile could not be updated this time: %s", type(error).__name__)
+                answer = self.reply(message, files)
+            else:
+                answer, self.outcome = NOTHING_HEARD, "answer"
+            tracing.end_turn(turn, answer, self.outcome)
+        return answer
+
     def reply(self, user_message, files=()):
         self.student_tools.new_message()
         previous = next((m["text"] for m in reversed(self.messages) if m["role"] == "user"), "")
         latest = user_message.strip().lower()
-        self.student_tools.repeated = latest == previous.strip().lower() and latest not in ("yes", "y", "ok", "sim")
+        self.student_tools.repeated = latest == previous.strip().lower() and not tools.ONLY_YES.fullmatch(latest)
         try:
             return self._answer(user_message, files)
         except Exception:  # app.py shows an error, so the student can say yes again
@@ -245,7 +283,7 @@ class Agent:
             question += f"\n\nShould I save {'these changes' if affected else 'this change'}? (yes/no)"
             self.new_availability = None
 
-        system = (f"{prompts.SYSTEM_PROMPT}\nStudent profile: {self.profile.model_dump_json()}\n"
+        system = (f"{prompts.SYSTEM_PROMPT}\nToday is {date.today():%A, %Y-%m-%d}.\nStudent profile: {self.profile.model_dump_json()}\n"
                   f"Student CV: {self.cv.model_dump_json() if self.cv else 'not uploaded'}")
         
         cv_asked = self.new_cv is not None and self._cv_key() in self.student_tools.asked
@@ -321,7 +359,10 @@ class Agent:
                 text += ' If you want to delete your data, write "delete everything".'
         elif false_claim(text):
             text = "Nothing has been saved yet. Could you tell me again what you want to change?"
+        self.outcome = "round_cap" if getattr(response, "function_calls", None) else "answer"  # still asking for tools = it hit the limit
         if not text and not question and not self.student_tools.pending:
+            if self.outcome == "answer":
+                self.outcome = "no_answer"
             text = ("Your change was saved, but I couldn't write an answer." if self.student_tools.done
                     else "Sorry, I couldn't write an answer. Please try again.")
         if question:
@@ -349,7 +390,8 @@ class Agent:
                 waiting.append(f"Availability: {hours or 'none'}")
             elif key[0] == "delete_data":
                 lines = self._delete_details() or ["nothing is saved yet"]
-                waiting.append("Delete all of this (past chats and uploaded files stay):\n  - " + "\n  - ".join(lines))
+                waiting.append("Delete all of this (past chats and uploaded files stay):\n  - " + "\n  - ".join(lines)
+                                + '\n\nTo confirm, write exactly: "yes, delete all my data"')
             elif key[0] == "delete_feedback":
                 waiting.append(f"Delete the feedback for {key[1]}")
             elif key[0] == "cv" and self.new_cv and not self.show_cv and key == self._cv_key():

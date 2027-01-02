@@ -1,6 +1,7 @@
 import json
 import re
-from datetime import datetime, timedelta
+import unicodedata
+from datetime import date, datetime, timedelta
 from functools import wraps
 
 from pymongo.errors import PyMongoError
@@ -18,6 +19,8 @@ def _find_company(name):
             return c
     return None
 
+def _not_found(name):
+        return {"error": f"Company '{name}' not found. Nothing was done. Call list_companies to see the valid names, then try again with the right one."}
 
 
 # degree words at the start of a field of study: "BSc in Data Science" and "Data Science" must find the same companies
@@ -29,21 +32,56 @@ DEGREE = re.compile(r"^(?:(?:b\.?sc|m\.?sc|ph\.?d|b\.?a|m\.?a|(?:bachelor|master
 # degrees that companies don't usually write in their data, with the areas that fit them
 RELATED = {
     "information management": ["business intelligence", "dashboards"],
-    "information systems": ["business intelligence", "databases", "data engineer"]}
+    "information systems": ["business intelligence", "databases", "data engineer"],
+    "computer science": ["software", "cloud", "cybersecurity", "data engineer", "machine learning"],
+    "economics": ["finance", "risk", "statistics"],
+    "mathematics": ["statistics", "machine learning", "risk"],
+    "artificial intelligence": ["machine learning", "deep learning", "nlp", "computer vision"],
+    "geographic information systems": ["geospatial"]}
+
+# Portuguese names and short forms, without accents, with the English name used in the company data
+ENGLISH = {
+    "ciencia de dados": "data science",
+    "ciencias de dados": "data science",
+    "gestao de informacao": "information management",
+    "gestao da informacao": "information management",
+    "sistemas de informacao": "information systems",
+    "sistemas e tecnologias de informacao": "information systems",
+    "sistemas de informacao geografica": "geographic information systems",
+    "engenharia informatica": "computer science",
+    "informatica": "computer science",
+    "inteligencia artificial": "artificial intelligence",
+    "aprendizagem automatica": "machine learning",
+    "ciberseguranca": "cybersecurity",
+    "estatistica": "statistics",
+    "matematica": "mathematics",
+    "economia": "economics",
+    "financas": "finance",
+    "ai": "artificial intelligence",
+    "ia": "artificial intelligence",
+    "ml": "machine learning",
+    "bi": "business intelligence",
+    "gis": "geographic information systems"}
+
+
+def _english(text):
+    """The English name of a Portuguese area or a short form. Anything else comes back unchanged."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+    return ENGLISH.get(plain.strip(" ."), text)
 
 
 
 def _points(text, wanted):
     """1 if the company text has what the student wants, 0.5 if it only has a related area, 0 if nothing. Both in lower case."""
-    if wanted in text:
+    if re.search(rf"(?<!\w){re.escape(wanted)}s?(?!\w)", text):
         return 1
-    subject = DEGREE.sub("", wanted)
+    subject = _english(DEGREE.sub("", wanted))
     # "data science and marketing" are two subjects, and one of them is enough
-    parts = [part.strip() for part in re.split(r"\band\b|[,&/]", subject)]
-    if any(part in text for part in parts if part):  # without "if part", an empty text would match every company
+    parts = [_english(part.strip()) for part in re.split(r"\s(?:and|e)\s|[,&/]", subject)]
+    if any(re.search(rf"(?<!\w){re.escape(part)}s?(?!\w)", text) for part in parts if part):  # without "if part", an empty text would match every company
         return 1
     related = [area for part in parts for area in RELATED.get(part, [])]
-    return 0.5 if any(area in text for area in related) else 0
+    return 0.5 if any(re.search(rf"(?<!\w){re.escape(area)}", text) for area in related) else 0
 
 
 
@@ -76,7 +114,8 @@ def _safe(tool):
 
 
 def match_companies(field_of_study: str = "", interests: list[str] = []) -> dict:
-    """Find career fair companies that fit the student's field of study and interests."""
+    """Find career fair companies that fit the student's field of study and interests.
+    Always pass full English terms: "Data Science", not "Ciência de Dados"; "Artificial Intelligence", not "AI"."""
     try:
         companies = store.load_companies()
     except (PyMongoError, RuntimeError):
@@ -104,7 +143,7 @@ def get_company_info(name: str) -> dict:
     for c in companies:
         if c["name"].lower() == name.lower():
             return c
-    return {"error": f"Company '{name}' not found. Use match_companies to see valid names."}
+    return _not_found(name)
 
 
 
@@ -119,7 +158,13 @@ def list_companies() -> dict:
 
 # ----------------------------------------- Student Tools -------------------------------------------
 
-
+# the message must START with a yes: "yes for DataCorp, no for HealthAI" counts, "no, keep it" doesn't
+YES = re.compile(r"\s*(?:yes|yep|yeah|y|sim|ok|okay|sure|confirm|go ahead|save it|that['’]?s right)\b", re.I)
+# a message that is ONLY a yes, such as "Yes.", "yes please" or "Sim!": the student can say it twice in a row
+ONLY_YES = re.compile(r"\s*(?:yes|yep|yeah|y|sim|ok|okay|sure|confirm|go ahead|save it|that['’]?s right|yes,? delete all my data)"
+                      r"(?:,? (?:please|thanks|thank you|por favor|save it|go ahead))?[\s.!]*", re.I)
+NOT_A_YES = {"needs_confirmation": "Nothing was changed: the student's latest message is not a clear yes. "
+                                   "If they said no, call reject. Otherwise ask them to answer yes or no."}
 
 class StudentTools:
     def __init__(self, user_id):
@@ -147,9 +192,13 @@ class StudentTools:
         self.deleted = {}
         self.done = []
 
+    def said_yes(self):
+        """Checked in code, so the model can't turn a no into a yes."""
+        return bool(YES.match(self.message)) and not self.repeated
+
     def _approved(self, key, value, confirmed):
-        # the model can't confirm by itself: the change must have been proposed one message before
-        if confirmed and key in self.asked and not self.repeated:
+        # the change must have been proposed one message before, and the student must have said yes
+        if confirmed and key in self.asked and self.said_yes():
             return True
         self.pending[key] = value
         return False
@@ -165,7 +214,8 @@ class StudentTools:
         return store.load_user(self.user_id) or {}
 
     def _context(self, company):
-        return (f"Student profile: {json.dumps(self._user().get('profile', {}))}\n"
+        return (f"Today is {date.today():%A, %Y-%m-%d}.\n"
+                f"Student profile: {json.dumps(self._user().get('profile', {}))}\n"
                 f"Company: {json.dumps(company, default=str)}")
 
     def reject(self, kind: str, company: str = "") -> dict:
@@ -285,6 +335,8 @@ class StudentTools:
         new = self.asked.get(("schedule",))
         if new is None:
             return {"note": "There is no schedule waiting."}
+        if not self.said_yes():
+            return NOT_A_YES
         self._confirm(("schedule",), lambda visits: store.save_user(self.user_id, {"schedule": visits}))
         return {"saved_schedule": new}
 
@@ -300,14 +352,14 @@ class StudentTools:
         for name in companies:
             found = _find_company(name)
             if found is None:
-                return {"error": f"Company '{name}' not found."}
+                return _not_found(name)
             if found["name"] not in names:
                 names.append(found["name"])
         schedule, waiting = self._plan(names)
         if not schedule:
             return {"error": "No visit fits. Ask the student when they are free."}
         return {**self._save_schedule(schedule), "did_not_fit": waiting}
-
+    
     @_safe
     def add_to_schedule(self, company: str, start: str = "", replace: bool = False) -> dict:
         """Add one company, or move it, without changing the other visits.
@@ -317,7 +369,7 @@ class StudentTools:
         if not self._user().get("profile", {}).get("availability"):
             return {"error": "Availability unknown. Ask the student when they are free. Do not offer to save."}
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         others = [v for v in self._draft() if v["company"] != found["name"]]
 
         def clashes(slot):
@@ -333,7 +385,8 @@ class StudentTools:
             end = begin + timedelta(minutes=config.VISIT_MINUTES)
             slot = {"company": found["name"], "start": f"{begin:%H:%M}", "end": f"{end:%H:%M}"}
             if not self._is_free(begin, end):
-                return {"error": "The student is not free at that time."}
+                return {"error": "The student is not free at that time. Nothing changed. "
+                 "Don't try another time: tell them and ask which one they want."}
             if clashes(slot) and not replace:
                 return {"error": "That time is taken. Ask: replace it, or use the next free time?",
                         "taken_by": clashes(slot), "next_free": free[0]["start"] if free else None}
@@ -436,7 +489,7 @@ class StudentTools:
         """Write questions the student can ask at a company's stand."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         result = llm.ask(self._context(found), system=prompts.QUESTIONS_PROMPT, schema=schemas.Questions)
         asked_for = re.search(r"quest|pergunt", self.message, re.I)
         if not asked_for or self._questions(found["name"]):
@@ -465,7 +518,7 @@ class StudentTools:
             return {"questions": saved}
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         return {"questions": {found["name"]: saved.get(found["name"], [])}}
 
     @_safe
@@ -474,7 +527,7 @@ class StudentTools:
         more: True only if the student's latest message asks for more questions or gives their own."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         questions = self._questions(found["name"])
         if questions and not more:
             return {"note": "This company already has questions, so nothing was added.", "questions": questions}
@@ -490,7 +543,7 @@ class StudentTools:
         status: "asked" or "not asked"."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         questions = [dict(q) for q in self._questions(found["name"])]
         question = next((q for q in questions if q["id"] == question_id), None)
         if question is None:
@@ -512,7 +565,7 @@ class StudentTools:
         """Propose deleting questions of one company. question_ids: the numbers the student saw, they don't change while you answer."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         questions = self._questions(found["name"])
         new, error = self._delete(("questions", found["name"]), questions, question_ids)
         if error:
@@ -526,6 +579,8 @@ class StudentTools:
         keys = [k for k in self.asked if k[0] == "questions" and company.lower() in k[1].lower()]
         if not keys:
             return {"note": "There is no question change waiting."}
+        if not self.said_yes():
+            return NOT_A_YES
         saved = self._user().get("questions", {})
         for key in keys:
             saved[key[1]] = self.asked[key]
@@ -541,7 +596,7 @@ class StudentTools:
         """Suggest what to do after talking with a company: one to three steps."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         message = f"{self._context(found)}\nFeedback: {feedback}"
         result = llm.ask(message, system=prompts.NEXT_STEP_PROMPT, schema=schemas.NextSteps)
         return result.model_dump()
@@ -599,6 +654,8 @@ class StudentTools:
         new = self.asked.get(("steps",))
         if new is None:
             return {"note": "There is no next steps change waiting."}
+        if not self.said_yes():
+            return NOT_A_YES
         self._confirm(("steps",), lambda steps: store.save_user(self.user_id, {"next_steps": steps}))
         return {"saved_next_steps": new}
 
@@ -638,7 +695,7 @@ class StudentTools:
         Set confirmed to True only after the student said yes."""
         found = _find_company(company)
         if found is None:
-            return {"error": f"Company '{company}' not found."}
+            return _not_found(company)
         key = ("feedback", found["name"])
         self.warnings[found["name"]] = warning.strip()
         if not self._approved(key, feedback, confirmed):
@@ -688,20 +745,6 @@ class StudentTools:
         return ("Here is what I can save:\n\n" + "\n\n".join(blocks) +
                 '\n\nShould I save it? (yes/no), you can also change something if you like')
         
-
-
-# ----------------------------------------- Adicional Tools -------------------------------------------
-
-
-
-def search_web(query: str) -> dict:
-    """Search the web for recent information that the company tools don't have."""
-    try:
-        return {"answer": llm.search(query)}
-    except Exception as error:
-        print("search failed:", type(error).__name__)  # never the message
-        return {"error": "Web search is not available right now."}
-
 
 
 # ----------------------------------------- Tools --------------------------------------------

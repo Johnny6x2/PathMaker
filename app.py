@@ -133,29 +133,36 @@ if not chat["shown"]:
         with st.chat_message("assistant", avatar = ASSISTANT_AVATAR):
             st.markdown(WELCOME)
 
-if message := st.chat_input("Tell me what you are looking for at the fair", submit_mode="disable",
+if message := st.chat_input("Tell me what you are looking for at the fair", max_chars=config.MAX_CHARS,submit_mode="disable",
                             accept_file="multiple", accept_audio=True, max_upload_size=10, file_type=["pdf", "png", "jpg", "jpeg", "mp3", "wav"]):
-    attached = list(message.files) + ([message.audio] if message.audio else [])
+    if len(message.files) > config.MAX_FILES:
+        st.warning(f"Only the first {config.MAX_FILES} files were read.")
+    attached = list(message.files)[:config.MAX_FILES]
     files = [(a.getvalue(), a.type.replace("x-wav", "wav")) for a in attached]
-    message = message.text or "Look at these files."
+    voice = (message.audio.getvalue(), message.audio.type.replace("x-wav", "wav")) if message.audio else None
+    text = message.text or ""
+    names = "".join(f"\n\n📎 {a.name}" for a in attached)
+    shown = (text or ("🎤 Voice message" if voice else "")) + names
     welcome.empty()
     with st.chat_message("user"):
-        shown = message + "".join(f"\n\n📎 {a.name}" for a in attached)
-        st.markdown(shown)
+        bubble = st.empty()
+        bubble.markdown(shown)
+
+    def show_message(final_text):  #what the student said, after a recording becomes text
+        global shown
+        shown = (final_text or "🎤 Voice message") + names
+        bubble.markdown(shown)
+
     with st.chat_message("assistant", avatar = ASSISTANT_AVATAR):
         with st.spinner("Thinking..."):
             try:
-                with tracing.agent_turn(message, chat["agent"].conversation_id) as turn:
-                    try:
-                        chat["agent"].update_profile(message)
-                    except Exception as error:
-                        #The profile only helps the next answers, so if it fails this answer must still arrive
-                        log.warning("The profile could not be updated this time: %s", type(error).__name__)
-                    reply = chat["agent"].reply(message, files)
-                    tracing.end_turn(turn, reply)
-            except Exception:
+                reply = chat["agent"].handle(text, files, voice, on_message = show_message)
+            except Exception as error:
                 log.exception("The agent failed")
-                reply = "Sorry, something went wrong. Please try again in a moment."
+                if getattr(error, "code", None) == 429:
+                    reply = "Too many requests right now. Please wait a minute and try again."
+                else:
+                    reply = "Sorry, something went wrong. Please try again in a moment."
         st.markdown(reply)
     chat["shown"] += [("user", shown), ("assistant", reply)]
 
